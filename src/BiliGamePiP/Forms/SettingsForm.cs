@@ -270,6 +270,11 @@ public sealed class SettingsForm : Form
         Controls.Add(btnCancel);
         Controls.Add(btnSave);
 
+        Shown += (_, _) => ActiveControl = null;
+        MouseDown += (_, _) => ActiveControl = null;
+        hotkeyCard.MouseDown += (_, _) => ActiveControl = null;
+        playCard.MouseDown += (_, _) => ActiveControl = null;
+
         RefreshFields();
     }
 
@@ -281,6 +286,8 @@ public sealed class SettingsForm : Form
 
     private async Task RunUpdateCheckAsync()
     {
+        // 先释放按钮焦点再禁用，防止 WinForms 自动把焦点顺延到第一个快捷键输入框
+        ActiveControl = null;
         _btnCheckUpdate.Enabled = false;
         _lblUpdateHint.ForeColor = TechTheme.AccentCyan;
         _lblUpdateHint.Text = "正在检查 GitHub 最新版本...";
@@ -373,6 +380,7 @@ public sealed class SettingsForm : Form
         var box = new TextBox
         {
             ReadOnly = true,
+            TabStop = false,
             BorderStyle = BorderStyle.None,
             TextAlign = HorizontalAlignment.Center,
             BackColor = TechTheme.BgInput,
@@ -401,7 +409,7 @@ public sealed class SettingsForm : Form
             if (e.KeyCode == Keys.Escape)
             {
                 box.Text = getter().ToDisplayString();
-                SelectNextControl(box, true, true, true, true);
+                ActiveControl = null;
                 return;
             }
 
