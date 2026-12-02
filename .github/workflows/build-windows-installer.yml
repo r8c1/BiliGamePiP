@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional release tag to publish (e.g. v1.1.0). Leave empty for artifact-only build.'
+        description: 'Optional release tag to publish (e.g. v1.3.0). Leave empty for artifact-only build.'
         required: false
         default: ''
 
@@ -75,6 +75,38 @@ jobs:
           }
           Write-Host "Smoke test passed (ExitCode=0)"
 
+      - name: Build lightweight incremental patch zip
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $stage = "dist\patch-stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          $files = @(
+            "BiliGamePiP.exe",
+            "BiliGamePiP.dll",
+            "BiliGamePiP.deps.json",
+            "BiliGamePiP.runtimeconfig.json",
+            "Microsoft.Web.WebView2.Core.dll",
+            "Microsoft.Web.WebView2.WinForms.dll"
+          )
+          foreach ($f in $files) {
+            $src = Join-Path "publish\win-x64" $f
+            if (Test-Path $src) {
+              Copy-Item $src -Destination $stage
+            }
+          }
+          if (Test-Path "publish\win-x64\Assets") {
+            Copy-Item "publish\win-x64\Assets" -Destination (Join-Path $stage "Assets") -Recurse
+          }
+
+          $patchZip = "dist\BiliGamePiP-Patch-$ver.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $patchZip -CompressionLevel Optimal -Force
+          Remove-Item -Recurse -Force $stage
+          Get-Item $patchZip | Format-Table Name, Length
+
       - name: Ensure Inno Setup 6 is available
         shell: pwsh
         run: |
@@ -89,13 +121,24 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
             "/DMyAppVersion=${{ steps.ver.outputs.version }}" `
             installer/BiliGamePiP.iss
-          Get-ChildItem dist
+
+          $lines = @()
+          foreach ($item in (Get-ChildItem dist -File | Where-Object { $_.Extension -in '.exe', '.zip' })) {
+            $hash = (Get-FileHash -Path $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$hash  $($item.Name)"
+          }
+          $lines | Set-Content -Path "dist\checksums.sha256" -Encoding ascii
+          Get-ChildItem dist | Format-Table Name, Length
+          Get-Content "dist\checksums.sha256"
 
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4
         with:
           name: BiliGamePiP-Windows-Installer-${{ steps.ver.outputs.version }}
-          path: dist/BiliGamePiP-Setup-*.exe
+          path: |
+            dist/BiliGamePiP-Setup-*.exe
+            dist/BiliGamePiP-Patch-*.zip
+            dist/checksums.sha256
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -107,19 +150,23 @@ jobs:
           generate_release_notes: true
           make_latest: true
           body: |
-            ## BiliGamePiP ${{ steps.ver.outputs.tag }} — Windows 安装包
+            ## BiliGamePiP ${{ steps.ver.outputs.tag }} — Windows 安装包与极速增量更新包
 
             专为《原神》《明日方舟：终末地》等 Windows 游戏玩家打造的 B 站置顶小窗 + 全局快捷键工具。
 
-            ### 快速上手
-            1. 下载下方 `BiliGamePiP-Setup-${{ steps.ver.outputs.version }}.exe` 双击安装（支持简体中文 / English 安装向导）。
-            2. 打开软件并登录 B 站，选好视频后点击 **「📌 小窗置顶」**（或按 `Num.`）。
-            3. 将游戏画面设为 **无边框窗口化**，即可在游戏内不切屏控制视频：
-               - `Num7`：后退 5 秒
-               - `Num8`：暂停 / 播放
-               - `Num9`：快进 5 秒
-               - `Num0`：锁定 / 解锁鼠标穿透（防误触）
-               - `Num.`：切换普通选片 / 置顶小窗
+            ### 下载说明
+            - **首次安装**：下载下方 `BiliGamePiP-Setup-${{ steps.ver.outputs.version }}.exe` 双击安装（支持简体中文 / English 向导）。
+            - **已安装老版本（v1.3.0+）**：直接在软件内点击「检查更新 → 一键极速更新」，仅下载约 **0.4 MB** 的增量补丁包，走国内镜像加速 + SHA-256 强校验，几秒钟自动重启完成升级！
+
+            ### 默认快捷键
+            - `Num7`：后退 5 秒
+            - `Num8`：暂停 / 播放
+            - `Num9`：快进 5 秒
+            - `Num0`：锁定 / 解锁鼠标穿透（防误触）
+            - `Num.`：切换普通选片 / 置顶小窗
 
             > 官网介绍与图文教程：https://r8c1.github.io/BiliGamePiP/
-          files: dist/BiliGamePiP-Setup-*.exe
+          files: |
+            dist/BiliGamePiP-Setup-*.exe
+            dist/BiliGamePiP-Patch-*.zip
+            dist/checksums.sha256

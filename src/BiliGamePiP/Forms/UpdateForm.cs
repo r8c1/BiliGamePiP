@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using BiliGamePiP.Controls;
 using BiliGamePiP.Native;
@@ -12,12 +13,15 @@ namespace BiliGamePiP.Forms;
 public sealed class UpdateForm : Form
 {
     private readonly UpdateInfo _info;
+    private readonly bool _useFastPatch;
     private readonly TechProgressBar _progressBar;
     private readonly Label _statusLabel;
+    private readonly TechButton _btnRoute;
     private readonly TechButton _btnInstall;
     private readonly TechButton _btnBrowser;
     private readonly TechButton _btnSkip;
 
+    private DownloadRouteMode _routeMode = DownloadRouteMode.AutoMirror;
     private CancellationTokenSource? _cts;
 
     public bool SkipThisVersion { get; private set; }
@@ -26,6 +30,7 @@ public sealed class UpdateForm : Form
     public UpdateForm(UpdateInfo info)
     {
         _info = info;
+        _useFastPatch = info.CanUseFastPatch;
 
         Text = "发现新版本 - BiliGamePiP";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -36,12 +41,11 @@ public sealed class UpdateForm : Form
         BackColor = TechTheme.BgWindow;
         ForeColor = TechTheme.TextPrimary;
         Font = new Font("Microsoft YaHei UI", 9.5f);
-        ClientSize = new Size(490, 360);
+        ClientSize = new Size(512, 404);
 
         var root = new Panel
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(22, 18, 22, 18)
+            Dock = DockStyle.Fill
         };
 
         var header = new Label
@@ -50,26 +54,48 @@ public sealed class UpdateForm : Form
             Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold),
             ForeColor = TechTheme.TextPrimary,
             AutoSize = true,
-            Location = new Point(22, 18)
+            Location = new Point(22, 16)
         };
 
-        string sizeHint = _info.InstallerSizeBytes > 0
-            ? $" · 安装包 {_info.InstallerSizeBytes / (1024.0 * 1024.0):F1} MB"
-            : string.Empty;
+        string sizeText = _useFastPatch
+            ? FormatBytes(_info.PatchSizeBytes)
+            : FormatBytes(_info.InstallerSizeBytes);
+        string modeDesc = _useFastPatch
+            ? $"⚡ 极速增量热更新（仅 {sizeText} · 免向导自动重启）"
+            : $"📦 完整安装包升级（{sizeText}）";
 
         var subHeader = new Label
         {
-            Text = $"当前版本 {UpdateService.CurrentVersionText}  →  最新版本 {_info.TagName}{sizeHint}",
-            Font = new Font("Microsoft YaHei UI", 9f),
-            ForeColor = TechTheme.AccentCyan,
+            Text = $"{UpdateService.CurrentVersionText}  →  {_info.TagName}   {modeDesc}",
+            Font = new Font("Microsoft YaHei UI", 8.8f),
+            ForeColor = _useFastPatch ? TechTheme.AccentCyan : TechTheme.AccentPink,
             AutoSize = true,
-            Location = new Point(24, 48)
+            Location = new Point(24, 46)
+        };
+
+        _btnRoute = new TechButton
+        {
+            Text = "⚡ 线路：自动优选加速",
+            Variant = TechButtonVariant.CyanAccent,
+            Font = new Font("Microsoft YaHei UI", 8.3f),
+            Size = new Size(164, 26),
+            Location = new Point(326, 18),
+            CornerRadius = 13
+        };
+        _btnRoute.Click += (_, _) =>
+        {
+            _routeMode = _routeMode == DownloadRouteMode.AutoMirror
+                ? DownloadRouteMode.DirectGitHub
+                : DownloadRouteMode.AutoMirror;
+            _btnRoute.Text = _routeMode == DownloadRouteMode.AutoMirror
+                ? "⚡ 线路：自动优选加速"
+                : "🌐 线路：GitHub 直连";
         };
 
         var notesCard = new TechCardPanel
         {
-            Location = new Point(22, 78),
-            Size = new Size(446, 168),
+            Location = new Point(22, 76),
+            Size = new Size(468, 200),
             Padding = new Padding(12)
         };
 
@@ -77,6 +103,7 @@ public sealed class UpdateForm : Form
         {
             Multiline = true,
             ReadOnly = true,
+            TabStop = false,
             ScrollBars = ScrollBars.Vertical,
             BorderStyle = BorderStyle.None,
             BackColor = TechTheme.BgSurface,
@@ -91,36 +118,40 @@ public sealed class UpdateForm : Form
 
         _statusLabel = new Label
         {
-            Text = "点击「一键下载并安装」，将自动下载安装包并启动升级向导。",
-            Font = new Font("Microsoft YaHei UI", 8.6f),
+            Text = _useFastPatch
+                ? "将优先走国内加速镜像下载极速补丁，并强制校验 SHA-256 完整性。"
+                : "将优先走加速镜像下载安装包，并强制校验 SHA-256 完整性。",
+            Font = new Font("Microsoft YaHei UI", 8.5f),
             ForeColor = TechTheme.TextSecondary,
-            Location = new Point(22, 256),
-            Size = new Size(446, 20)
+            Location = new Point(22, 286),
+            Size = new Size(468, 22)
         };
 
         _progressBar = new TechProgressBar
         {
-            Location = new Point(22, 280),
-            Size = new Size(446, 10),
+            Location = new Point(22, 314),
+            Size = new Size(468, 10),
             Visible = false
         };
 
+        bool canDownload = _useFastPatch || !string.IsNullOrWhiteSpace(_info.InstallerDownloadUrl);
         _btnInstall = new TechButton
         {
-            Text = "⬇ 一键下载并安装",
+            Text = _useFastPatch ? "⚡ 一键极速更新" : "⬇ 一键下载并安装",
             Variant = TechButtonVariant.PrimaryGradient,
+            Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
             Size = new Size(156, 36),
-            Location = new Point(312, 304),
-            Enabled = !string.IsNullOrWhiteSpace(_info.InstallerDownloadUrl)
+            Location = new Point(334, 344),
+            Enabled = canDownload
         };
-        _btnInstall.Click += async (_, _) => await StartDownloadAndInstallAsync();
+        _btnInstall.Click += async (_, _) => await StartUpdateAsync();
 
         _btnBrowser = new TechButton
         {
             Text = "浏览器下载",
             Variant = TechButtonVariant.CyanAccent,
             Size = new Size(106, 36),
-            Location = new Point(196, 304)
+            Location = new Point(218, 344)
         };
         _btnBrowser.Click += (_, _) =>
         {
@@ -133,7 +164,7 @@ public sealed class UpdateForm : Form
             Text = "跳过此版本",
             Variant = TechButtonVariant.Ghost,
             Size = new Size(104, 36),
-            Location = new Point(22, 304)
+            Location = new Point(22, 344)
         };
         _btnSkip.Click += (_, _) =>
         {
@@ -142,6 +173,7 @@ public sealed class UpdateForm : Form
         };
 
         root.Controls.Add(header);
+        root.Controls.Add(_btnRoute);
         root.Controls.Add(subHeader);
         root.Controls.Add(notesCard);
         root.Controls.Add(_statusLabel);
@@ -151,6 +183,7 @@ public sealed class UpdateForm : Form
         root.Controls.Add(_btnInstall);
         Controls.Add(root);
 
+        Shown += (_, _) => ActiveControl = null;
         FormClosing += (_, _) => _cts?.Cancel();
     }
 
@@ -160,46 +193,66 @@ public sealed class UpdateForm : Form
         Win32.ApplyDarkWindowChrome(Handle, TechTheme.BgWindow, TechTheme.BorderSubtle);
     }
 
-    private async System.Threading.Tasks.Task StartDownloadAndInstallAsync()
+    private async Task StartUpdateAsync()
     {
+        ActiveControl = null;
         _btnInstall.Enabled = false;
         _btnSkip.Enabled = false;
+        _btnRoute.Enabled = false;
         _progressBar.Visible = true;
         _progressBar.Percent = 0;
         _statusLabel.ForeColor = TechTheme.AccentCyan;
-        _statusLabel.Text = "正在连接 GitHub 下载安装包...";
+        _statusLabel.Text = "正在优选高速下载线路...";
 
         _cts = new CancellationTokenSource();
-        var progress = new Progress<(long downloaded, long? total)>(p =>
+        var progress = new Progress<DownloadProgress>(p =>
         {
-            double dlMb = p.downloaded / (1024.0 * 1024.0);
-            if (p.total.HasValue && p.total.Value > 0)
+            if (!string.IsNullOrWhiteSpace(p.PhaseMessage))
             {
-                int pct = (int)Math.Clamp(p.downloaded * 100L / p.total.Value, 0, 100);
-                double totalMb = p.total.Value / (1024.0 * 1024.0);
+                _statusLabel.Text = p.PhaseMessage;
+                return;
+            }
+
+            string speedStr = p.BytesPerSecond > 0 ? $" · {FormatBytes((long)p.BytesPerSecond)}/s" : string.Empty;
+            if (p.TotalBytes.HasValue && p.TotalBytes.Value > 0)
+            {
+                int pct = (int)Math.Clamp(p.BytesDownloaded * 100L / p.TotalBytes.Value, 0, 100);
                 _progressBar.Percent = pct;
-                _statusLabel.Text = $"正在下载安装包：{dlMb:F1} MB / {totalMb:F1} MB ({pct}%)";
+                _statusLabel.Text = $"[{p.RouteLabel}] {FormatBytes(p.BytesDownloaded)} / {FormatBytes(p.TotalBytes.Value)}{speedStr} ({pct}%)";
             }
             else
             {
-                _statusLabel.Text = $"正在下载安装包：{dlMb:F1} MB...";
+                _statusLabel.Text = $"[{p.RouteLabel}] 已下载 {FormatBytes(p.BytesDownloaded)}{speedStr}";
             }
         });
 
         try
         {
-            string installerPath = await UpdateService.DownloadInstallerAsync(_info, progress, _cts.Token);
-            _progressBar.Percent = 100;
-            _statusLabel.Text = "下载完成，正在启动安装向导...";
-
-            Process.Start(new ProcessStartInfo
+            if (_useFastPatch)
             {
-                FileName = installerPath,
-                UseShellExecute = true
-            });
+                string zipPath = await UpdateService.DownloadPatchAsync(_info, _routeMode, progress, _cts.Token);
+                _progressBar.Percent = 100;
+                _statusLabel.Text = "校验通过，正在应用增量更新并重启软件...";
 
-            LaunchInstallerAndExit = true;
-            Close();
+                UpdateService.ApplyPatchAndLaunchRestart(zipPath, _info.Version);
+                LaunchInstallerAndExit = true;
+                Close();
+            }
+            else
+            {
+                string installerPath = await UpdateService.DownloadInstallerAsync(_info, _routeMode, progress, _cts.Token);
+                _progressBar.Percent = 100;
+                _statusLabel.Text = "校验通过，正在启动安装向导...";
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = installerPath,
+                    UseShellExecute = true
+                });
+
+                LaunchInstallerAndExit = true;
+                Close();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -209,9 +262,18 @@ public sealed class UpdateForm : Form
         {
             _btnInstall.Enabled = true;
             _btnSkip.Enabled = true;
+            _btnRoute.Enabled = true;
             _statusLabel.ForeColor = TechTheme.AccentPink;
-            _statusLabel.Text = $"下载失败：{ex.Message}（可点击「浏览器下载」手动升级）";
+            _statusLabel.Text = $"更新失败：{ex.Message}";
         }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "未知大小";
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F0} KB";
+        return $"{bytes / (1024.0 * 1024.0):F1} MB";
     }
 
     private static void OpenUrl(string url)

@@ -64,14 +64,27 @@ internal static class Program
         using var settings = new SettingsForm(new AppSettings());
         settings.CreateControl();
 
-        using var update = new UpdateForm(new UpdateInfo
+        using var updateFull = new UpdateForm(new UpdateInfo
         {
             TagName = "v9.9.9",
             Version = new Version(9, 9, 9),
             ReleasePageUrl = "https://github.com/r8c1/BiliGamePiP/releases",
-            ReleaseNotes = "Smoke test"
+            InstallerDownloadUrl = "https://github.com/r8c1/BiliGamePiP/releases/download/v9.9.9/BiliGamePiP-Setup-9.9.9.exe",
+            InstallerSizeBytes = 50_000_000,
+            ReleaseNotes = "Smoke test (full)"
         });
-        update.CreateControl();
+        updateFull.CreateControl();
+
+        using var updatePatch = new UpdateForm(new UpdateInfo
+        {
+            TagName = "v9.9.9",
+            Version = new Version(9, 9, 9),
+            ReleasePageUrl = "https://github.com/r8c1/BiliGamePiP/releases",
+            PatchDownloadUrl = "https://github.com/r8c1/BiliGamePiP/releases/download/v9.9.9/BiliGamePiP-Patch-9.9.9.zip",
+            PatchSizeBytes = 420_000,
+            ReleaseNotes = "Smoke test (fast patch)"
+        });
+        updatePatch.CreateControl();
 
         return 0;
     }
