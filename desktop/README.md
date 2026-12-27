@@ -1,0 +1,51 @@
+# BiliGamePiP 2.0 · Windows 测试版
+
+这个分支的客户端位于 `desktop/`。Rust 负责窗口、全局热键、设置和更新。Svelte 5 与 TypeScript 绘制本地工具栏和设置页。Tauri 2 在同一个窗口中放置两个独立的 WebView2 视图。B 站页面没有桌面命令权限，切换置顶时保留同一个播放页面。
+
+## 试用
+
+在 [Windows 构建记录](https://github.com/r8c1/BiliGamePiP/actions/workflows/desktop-windows.yml?query=branch%3Afeature%2Frust-v2-windows) 打开通过检查的运行，下载 `BiliGamePiP-Windows-x64-beta`。解压后可运行带 `-setup.exe` 后缀的安装程序，或在已有 WebView2 运行时的 Windows 10/11 x64 上直接运行独立 EXE。校验值在 SHA256SUMS.txt。
+
+请先退出 1.x，以免两个客户端争用全局快捷键。2.0 安装名为 BiliGamePiP 2。首次启动从 `%LOCALAPPDATA%\BiliGamePiP\settings.json` 读取旧偏好，之后仅使用 `%LOCALAPPDATA%\io.github.r8c1.biligamepip\settings.json`。不会复制旧浏览器的 Cookie，需要在新窗口重新登录一次。独立 EXE 与安装版共用 2.0 配置。
+
+在地址栏粘贴 B 站链接、b23.tv 短链接或 BV 号，回车打开。小窗顶部可拖动，鼠标移出后工具栏收起。左键点托盘图标可解除穿透并返回选片，右键可控制播放和退出。
+
+| 默认按键 | 操作 |
+| --- | --- |
+| Num7 / Num9 | 快退 / 快进，长按连续操作 |
+| Num8 | 播放或暂停 |
+| Num0 | 开关鼠标穿透，选片时直接进入穿透小窗 |
+| Num. | 切换置顶小窗 |
+
+使用小键盘时开启 Num Lock。打开设置时暂停全局热键，保存、取消或关闭后恢复。点击键位可录制新组合，Delete 清除，Esc 取消。设置支持 1 至 60 秒步长、35% 至 100% 不透明度和跟随系统、浅色、深色三种外观。直播不支持快进或快退。
+
+## 在 Windows 上构建
+
+安装 Visual Studio C++ 桌面开发工具、Windows SDK、Rust stable MSVC、Node.js 24 和 Microsoft Edge WebView2。下列命令在仓库的 desktop 目录执行。
+
+```powershell
+npm ci
+npm run tauri -- dev
+```
+
+构建和验证使用以下命令。
+
+```powershell
+npm run build
+npx playwright install chromium --only-shell
+npm test
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features custom-protocol -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+npm run tauri -- build --ci --bundles nsis -- --locked
+```
+
+安装程序输出到 `src-tauri/target/release/bundle/nsis/`。退出已运行的 2.0 后，用 `biligamepip.exe --smoke-test` 检查打包后的前端握手、小窗、穿透、恢复与设置窗口。该模式加载本地页面，跳过线上检查和全局快捷键注册。退出码 0 表示通过，2 表示窗口操作失败，3 表示本地前端握手超时。
+
+Playwright 使用独立的桌面接口模拟和播放器页面，覆盖工具栏、改键、进度边界和动态直播容器。发布前仍需在 Windows 真机检查登录、弹幕、不同 DPI 显示器间拖动、游戏内热键和鼠标穿透。建议使用无边框窗口游戏。
+
+## 更新和发布
+
+此分支的工作流只生成构建产物。1.x 工作流的标签触发范围为 `v1.*`。从 1.x 升级请用完整安装程序，切勿用 1.x 的补丁包覆盖。
+
+测试构建默认通过 GitHub Releases 检查稳定版，允许跳过更新和手动打开发布页。只有在构建时设置 `BGP_UPDATER_PUBLIC_KEY` 并提供匹配版本的 `latest.json` 时才显示安装操作。Tauri updater 会校验包签名。正式启用前需在受信任的发布环境配置独立签名密钥、生成签名更新包及清单，并在旧版和新版间实测。不要把私钥放进仓库或测试构建。

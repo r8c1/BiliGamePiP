@@ -30,6 +30,8 @@
 
 ---
 
+> **本分支开发 Windows 2.0 测试版**。Rust、Tauri 2 和 Svelte 5 客户端在 [desktop](desktop/README.md)。下方下载链接和介绍对应 1.x 正式版。
+
 ## ✨ 为什么用 BiliGamePiP？
 
 打副本、跑图找宝箱、跟攻略视频时，每次切出游戏暂停或回退 5 秒都很打断体验。**BiliGamePiP** 把这件事做到最简单：

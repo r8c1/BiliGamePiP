@@ -1,0 +1,6 @@
+{
+  "identifier": "local-controls",
+  "description": "Only the bundled control bar and preferences may listen to desktop events.",
+  "webviews": ["controls", "preferences"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

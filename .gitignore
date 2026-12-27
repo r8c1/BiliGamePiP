@@ -6,3 +6,11 @@ dist/
 *.user
 *.suo
 .DS_Store
+
+# Windows desktop 2.x
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/test-results/
+desktop/playwright-report/
+desktop/artifacts/

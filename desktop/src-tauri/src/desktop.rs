@@ -1,0 +1,596 @@
+use crate::{
+    hotkeys::Hotkeys,
+    model::{self, Bounds, Mode, Preferences, Settings},
+    native::{self, Result as DesktopResult},
+};
+use serde::Serialize;
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    webview::{NewWindowResponse, PageLoadEvent},
+    App, AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, Webview,
+    WebviewBuilder, WebviewUrl, WebviewWindowBuilder, Window, WindowBuilder, WindowEvent,
+};
+use url::Url;
+
+struct Session {
+    settings: Settings,
+    mode: Mode,
+    hover: bool,
+    normal: Option<(Bounds, bool)>,
+    warning: String,
+}
+struct Desktop {
+    path: PathBuf,
+    session: Mutex<Session>,
+    keys: Hotkeys,
+    smoke: bool,
+    ready: AtomicBool,
+}
+
+impl Desktop {
+    fn read(&self) -> std::sync::MutexGuard<'_, Session> {
+        self.session.lock().unwrap_or_else(|err| err.into_inner())
+    }
+    fn persist(&self) -> DesktopResult {
+        if !self.smoke {
+            self.read().settings.save(&self.path)?;
+        }
+        Ok(())
+    }
+    fn resume(&self) -> DesktopResult {
+        if self.smoke {
+            return Ok(());
+        }
+        let conflicts = self
+            .keys
+            .bind(Some(self.read().settings.prefs.bindings()))?;
+        self.read().warning = if conflicts.is_empty() {
+            String::new()
+        } else {
+            format!("{} 快捷键被占用，请在设置中更换", conflicts.join("、"))
+        };
+        Ok(())
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    prefs: Preferences,
+    defaults: Preferences,
+    url: String,
+    mini: bool,
+    locked: bool,
+    warning: String,
+    version: String,
+    skipped: String,
+    smoke: bool,
+}
+fn snapshot(app: &AppHandle) -> Snapshot {
+    let state = app.state::<Desktop>();
+    let s = state.read();
+    Snapshot {
+        prefs: s.settings.prefs.clone(),
+        defaults: Preferences::default(),
+        url: s.settings.last_url.clone(),
+        mini: s.mode != Mode::Browse,
+        locked: s.mode == Mode::PassThrough,
+        warning: s.warning.clone(),
+        version: app.package_info().version.to_string(),
+        skipped: s.settings.skipped_update_version.clone(),
+        smoke: state.smoke,
+    }
+}
+fn publish(app: &AppHandle) {
+    let data = snapshot(app);
+    for target in ["controls", "preferences"] {
+        let _ = app.emit_to(EventTarget::webview(target), "snapshot", &data);
+    }
+}
+fn local(url: &Url) -> bool {
+    matches!(
+        (url.scheme(), url.host_str()),
+        ("http" | "https", Some("tauri.localhost")) | ("tauri", Some("localhost"))
+    ) || (cfg!(debug_assertions) && url.origin().ascii_serialization() == "http://localhost:1420")
+}
+pub fn trusted(view: &Webview) -> Result<(), String> {
+    if matches!(view.label(), "controls" | "preferences") && view.url().is_ok_and(|url| local(&url))
+    {
+        Ok(())
+    } else {
+        Err("仅允许本地控件调用".into())
+    }
+}
+
+#[tauri::command]
+pub async fn initial(webview: Webview, app: AppHandle) -> Result<Snapshot, String> {
+    trusted(&webview)?;
+    if webview.label() == "controls" {
+        app.state::<Desktop>().ready.store(true, Ordering::Release);
+    }
+    Ok(snapshot(&app))
+}
+
+fn main_window(app: &AppHandle) -> DesktopResult<Window> {
+    app.get_window("main").ok_or_else(|| "主窗口未就绪".into())
+}
+fn player(app: &AppHandle) -> DesktopResult<Webview> {
+    app.get_webview("player")
+        .ok_or_else(|| "播放器未就绪".into())
+}
+fn remember(win: &Window, state: &Desktop) -> DesktopResult {
+    if state.read().mode != Mode::Browse && !win.is_minimized()? && !win.is_maximized()? {
+        let b = native::bounds(win)?;
+        let mut s = state.read();
+        s.settings.mini_x = b.x;
+        s.settings.mini_y = b.y;
+        s.settings.mini_width = b.width;
+        s.settings.mini_height = b.height;
+    }
+    state.persist()
+}
+
+fn switch(app: &AppHandle, next: Mode) -> DesktopResult {
+    let state = app.state::<Desktop>();
+    let win = main_window(app)?;
+    let (previous, settings, normal) = {
+        let s = state.read();
+        (s.mode, s.settings.clone(), s.normal)
+    };
+    if previous == next {
+        return Ok(());
+    }
+    if win.is_minimized()? {
+        win.unminimize()?;
+    }
+    if previous == Mode::Browse {
+        let maximized = win.is_maximized()?;
+        if maximized {
+            win.unmaximize()?;
+        }
+        state.read().normal = Some((native::bounds(&win)?, maximized));
+        native::place(
+            &win,
+            Bounds {
+                x: settings.mini_x,
+                y: settings.mini_y,
+                width: settings.mini_width,
+                height: settings.mini_height,
+            },
+            true,
+        )?;
+    } else if next == Mode::Browse {
+        if let Err(e) = remember(&win, &state) {
+            state.read().warning = e.to_string();
+        }
+        native::interaction(&win, Mode::Browse, 1.)?;
+        if let Some((bounds, maximized)) = normal {
+            native::place(&win, bounds, false)?;
+            if maximized {
+                win.maximize()?;
+            }
+        }
+    }
+    {
+        let mut s = state.read();
+        s.mode = next;
+        s.hover = next == Mode::Mini;
+    }
+    native::interaction(&win, next, settings.prefs.mini_opacity)?;
+    native::layout(&win, next, next == Mode::Mini)?;
+    publish(app);
+    let view = player(app)?;
+    if previous == Mode::Browse {
+        view.eval("window.__bgp?.mini()")?;
+    }
+    let js = match next {
+        Mode::Browse => "window.__bgp?.restore()",
+        Mode::PassThrough => "window.__bgp?.osd('鼠标穿透已开启，可从托盘解锁')",
+        Mode::Mini if previous == Mode::PassThrough => "window.__bgp?.osd('已解除穿透')",
+        Mode::Mini => "window.__bgp?.osd('小窗已置顶')",
+    };
+    view.eval(js)?;
+    Ok(())
+}
+
+fn preferences(app: &AppHandle, open: bool) -> DesktopResult {
+    let state = app.state::<Desktop>();
+    let window = app
+        .get_webview_window("preferences")
+        .ok_or("设置窗口未就绪")?;
+    if open {
+        window.unminimize()?;
+        window.show()?;
+        window.set_focus()?;
+        state.keys.bind(None)?;
+        app.emit_to(EventTarget::webview("preferences"), "edit", snapshot(app))?;
+    } else {
+        window.hide()?;
+        state.resume()?;
+        publish(app);
+    }
+    Ok(())
+}
+
+fn run_action(
+    app: &AppHandle,
+    action: &str,
+    input: Option<String>,
+    prefs: Option<Preferences>,
+) -> DesktopResult {
+    let win = main_window(app)?;
+    let state = app.state::<Desktop>();
+    let (mode, seconds) = {
+        let s = state.read();
+        (s.mode, s.settings.prefs.seek_seconds as i32)
+    };
+    match action {
+        "navigate" => player(app)?.navigate(model::destination(&input.unwrap_or_default())?)?,
+        "back" => player(app)?.eval("history.back()")?,
+        "refresh" => player(app)?.reload()?,
+        "play" => player(app)?.eval("window.__bgp?.toggle()")?,
+        "backward" | "forward" => {
+            let delta = if action == "forward" {
+                seconds
+            } else {
+                -seconds
+            };
+            player(app)?.eval(format!("window.__bgp?.seek({delta})"))?;
+        }
+        "drag" if mode == Mode::Mini => win.start_dragging()?,
+        "mini" | "lock" => {
+            switch(
+                app,
+                if action == "mini" {
+                    mode.toggle_mini()
+                } else {
+                    mode.toggle_lock()
+                },
+            )?;
+            if !win.is_visible()? {
+                win.show()?;
+            }
+        }
+        "hide" => win.hide()?,
+        "restore" => {
+            switch(app, Mode::Browse)?;
+            win.unminimize()?;
+            win.show()?;
+            win.set_focus()?;
+        }
+        "settings" => preferences(app, true)?,
+        "cancel" => preferences(app, false)?,
+        "save" => {
+            let new = prefs.ok_or("缺少设置")?;
+            new.validate()?;
+            let conflicts = state.keys.bind(Some(new.bindings()))?;
+            if !conflicts.is_empty() {
+                state.keys.bind(None)?;
+                return Err(format!("{} 快捷键被占用，请更换或清除", conflicts.join("、")).into());
+            }
+            let mut settings = state.read().settings.clone();
+            settings.prefs = new;
+            if let Err(e) = settings.save(&state.path) {
+                state.keys.bind(None)?;
+                return Err(e.into());
+            }
+            let opacity = settings.prefs.mini_opacity;
+            state.read().settings = settings;
+            preferences(app, false)?;
+            native::interaction(&win, mode, opacity)?;
+        }
+        "skip" => {
+            let version = input.ok_or("缺少版本号")?.parse::<semver::Version>()?;
+            state.read().settings.skipped_update_version = version.to_string();
+            state.persist()?;
+            publish(app);
+        }
+        "quit" => {
+            let _ = remember(&win, &state);
+            app.exit(0);
+        }
+        _ => return Err("操作不可用".into()),
+    }
+    Ok(())
+}
+
+// All mutations run on the event loop. Never hold a session lock across window
+// operations: resizing may synchronously deliver another window event.
+#[tauri::command]
+pub async fn action(
+    webview: Webview,
+    app: AppHandle,
+    name: String,
+    input: Option<String>,
+    prefs: Option<Preferences>,
+) -> Result<(), String> {
+    trusted(&webview)?;
+    if matches!(name.as_str(), "save" | "cancel" | "skip") && webview.label() != "preferences" {
+        return Err("请在设置窗口中操作".into());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(run_action(&handle, &name, input, prefs).map_err(|e| e.to_string()));
+    })
+    .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?
+}
+
+pub fn dispatch(app: &AppHandle, name: &'static str) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(error) = run_action(&handle, name, None, None) {
+            handle.state::<Desktop>().read().warning = error.to_string();
+            publish(&handle);
+        }
+    });
+}
+
+fn tray(app: &App) -> DesktopResult {
+    let menu = Menu::new(app)?;
+    for (id, label) in [
+        ("restore", "返回选片"),
+        ("mini", "切换置顶小窗"),
+        ("lock", "切换鼠标穿透"),
+        ("hide", "隐藏到托盘"),
+        ("", ""),
+        ("backward", "快退"),
+        ("play", "播放 / 暂停"),
+        ("forward", "快进"),
+        ("", ""),
+        ("settings", "设置与更新"),
+        ("quit", "退出"),
+    ] {
+        if id.is_empty() {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        } else {
+            menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+        }
+    }
+    TrayIconBuilder::with_id("tray")
+        .icon(app.default_window_icon().ok_or("缺少托盘图标")?.clone())
+        .tooltip("BiliGamePiP")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            if let Err(e) = run_action(app, event.id.as_ref(), None, None) {
+                app.state::<Desktop>().read().warning = e.to_string();
+                publish(app);
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                dispatch(tray.app_handle(), "restore");
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn watch_pointer(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(140));
+        let state = app.state::<Desktop>();
+        if state.read().mode != Mode::Mini {
+            continue;
+        }
+        let Ok(win) = main_window(&app) else { break };
+        let Ok(hover) = native::hovered(&win) else {
+            continue;
+        };
+        if hover != state.read().hover {
+            let window = win.clone();
+            let _ = win.run_on_main_thread(move || {
+                let state = window.state::<Desktop>();
+                {
+                    let mut s = state.read();
+                    if s.mode != Mode::Mini || hover == s.hover {
+                        return;
+                    }
+                    s.hover = hover;
+                }
+                let _ = native::layout(&window, Mode::Mini, hover);
+            });
+        }
+    });
+}
+
+fn create_windows(app: &App, smoke: bool, url: Url) -> DesktopResult {
+    let win = WindowBuilder::new(app, "main")
+        .title("BiliGamePiP")
+        .inner_size(1120., 752.)
+        .min_inner_size(380., 300.)
+        .center()
+        .visible(false)
+        .build()?;
+    win.add_child(
+        WebviewBuilder::new("controls", WebviewUrl::App("index.html".into()))
+            .on_navigation(local)
+            .on_new_window(|_, _| NewWindowResponse::Deny),
+        LogicalPosition::new(0., 0.),
+        LogicalSize::new(1120., 56.),
+    )?;
+    let handle = app.handle().clone();
+    let page = if smoke {
+        WebviewUrl::App("smoke.html".into())
+    } else {
+        WebviewUrl::External(url)
+    };
+    let builder = WebviewBuilder::new("player", page)
+        .initialization_script(include_str!("player.js"))
+        .on_navigation(move |url| {
+            if smoke {
+                local(url)
+            } else {
+                model::allowed(url)
+            }
+        })
+        .on_new_window(move |url, _| {
+            if model::allowed(&url) {
+                let app = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(view) = player(&app) {
+                        let _ = view.navigate(url);
+                    }
+                });
+            }
+            NewWindowResponse::Deny
+        })
+        .on_page_load(|view, payload| {
+            if payload.event() != PageLoadEvent::Finished || !model::allowed(payload.url()) {
+                return;
+            }
+            let app = view.app_handle().clone();
+            let state = app.state::<Desktop>();
+            let mini = {
+                let mut s = state.read();
+                s.settings.last_url = payload.url().to_string();
+                s.mode != Mode::Browse
+            };
+            if mini {
+                let _ = view.eval("window.__bgp?.mini()");
+            }
+            publish(&app);
+        });
+    win.add_child(
+        builder,
+        LogicalPosition::new(0., 56.),
+        LogicalSize::new(1120., 696.),
+    )?;
+    native::layout(&win, Mode::Browse, false)?;
+    let main = win.clone();
+    win.on_window_event(move |event| {
+        let state = main.state::<Desktop>();
+        match event {
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let (mode, hover) = {
+                    let s = state.read();
+                    (s.mode, s.hover)
+                };
+                let _ = native::layout(&main, mode, hover);
+            }
+            WindowEvent::CloseRequested { .. } => {
+                let _ = remember(&main, &state);
+                main.app_handle().exit(0);
+            }
+            _ => {}
+        }
+    });
+    let prefs = WebviewWindowBuilder::new(
+        app,
+        "preferences",
+        WebviewUrl::App("index.html?settings".into()),
+    )
+    .title("BiliGamePiP 设置")
+    .inner_size(500., 650.)
+    .min_inner_size(360., 400.)
+    .visible(false)
+    .center()
+    .on_navigation(local)
+    .on_new_window(|_, _| NewWindowResponse::Deny)
+    .build()?;
+    let handle = app.handle().clone();
+    prefs.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            dispatch(&handle, "cancel");
+        }
+    });
+    win.show()?;
+    Ok(())
+}
+
+pub fn setup(app: &mut App) -> DesktopResult {
+    let smoke = std::env::args().any(|arg| arg == "--smoke-test");
+    let dir = app.path().app_local_data_dir()?;
+    let path = dir.join("settings.json");
+    let legacy = app
+        .path()
+        .local_data_dir()?
+        .join("BiliGamePiP")
+        .join("settings.json");
+    let settings = if smoke {
+        Settings::default()
+    } else {
+        match Settings::load(&path, &legacy) {
+            Ok(settings) => settings,
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                if path.exists() {
+                    std::fs::copy(&path, dir.join("settings.invalid.json"))?;
+                }
+                let settings = Settings::default();
+                settings.save(&path)?;
+                settings
+            }
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let url = model::destination(&settings.last_url)?;
+    app.manage(Desktop {
+        path,
+        keys: Hotkeys::start(app.handle().clone())?,
+        smoke,
+        ready: AtomicBool::new(false),
+        session: Mutex::new(Session {
+            settings,
+            mode: Mode::Browse,
+            hover: false,
+            normal: None,
+            warning: String::new(),
+        }),
+    });
+    create_windows(app, smoke, url)?;
+    tray(app)?;
+    app.state::<Desktop>().resume()?;
+    publish(app.handle());
+    if smoke {
+        smoke_test(app.handle().clone());
+    } else {
+        watch_pointer(app.handle().clone());
+    }
+    Ok(())
+}
+fn smoke_test(app: AppHandle) {
+    std::thread::spawn(move || {
+        for _ in 0..150 {
+            if app.state::<Desktop>().ready.load(Ordering::Acquire) {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let test = || -> DesktopResult {
+                        for action in ["mini", "lock", "lock", "restore", "settings", "cancel"] {
+                            run_action(&handle, action, None, None)?;
+                        }
+                        if handle.state::<Desktop>().read().mode != Mode::Browse {
+                            return Err("未退出小窗".into());
+                        }
+                        Ok(())
+                    };
+                    handle.exit(if test().is_ok() { 0 } else { 2 });
+                });
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        app.exit(3);
+    });
+}

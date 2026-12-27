@@ -1,0 +1,89 @@
+name: Windows desktop 2.0
+
+on:
+  push:
+    branches: [feature/rust-v2-windows, main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-windows.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Prepare Rust
+        run: |
+          rustup default stable
+          rustup component add rustfmt clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target/debug
+            desktop/src-tauri/target/release/deps
+            desktop/src-tauri/target/release/build
+            desktop/src-tauri/target/release/.fingerprint
+          key: windows-rust-v2-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}-${{ hashFiles('desktop/src-tauri/src/**') }}
+          restore-keys: windows-rust-v2-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}-
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check and build controls
+        run: npm run build
+      - name: Install test browser
+        run: npx playwright install chromium --only-shell
+      - name: Test scaled layouts and player controls
+        run: npm test
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Lint Windows backend
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features custom-protocol -- -D warnings
+      - name: Test Rust backend
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Bundle Windows x64
+        run: npm run tauri -- build --ci --bundles nsis -- --locked
+      - name: Smoke test packaged WebView2 application
+        run: |
+          $app = Start-Process -FilePath ".\src-tauri\target\release\biligamepip.exe" -ArgumentList '--smoke-test' -PassThru
+          if (-not $app.WaitForExit(45000)) {
+            Stop-Process -Id $app.Id -Force
+            throw "WebView2 smoke test timed out"
+          }
+          if ($app.ExitCode -ne 0) { throw "Smoke test failed with code $($app.ExitCode)" }
+      - name: Gather installer, executable and hashes
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($installer.Count -ne 1) { throw "Expected one NSIS installer" }
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          Copy-Item $installer[0].FullName "artifacts/BiliGamePiP-$version-windows-x64-setup.exe"
+          Copy-Item src-tauri/target/release/biligamepip.exe "artifacts/BiliGamePiP-$version-windows-x64.exe"
+          Get-FileHash artifacts/*.exe | ForEach-Object {
+            "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
+          } | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BiliGamePiP-Windows-x64-beta
+          path: desktop/artifacts/
+          if-no-files-found: error
