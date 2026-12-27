@@ -8,15 +8,16 @@ const defaults: Preferences = {
   SeekSeconds: 5, MiniOpacity: 1, Theme: 'system', CheckUpdates: true
 }
 
-async function boot(page: Page, width: number, height: number, mode: 'settings'|'mini'|'main') {
+async function boot(page: Page, width: number, height: number, mode: 'settings'|'mini'|'main', signed = false) {
   const state: Snapshot = {
     defaults, prefs: { ...defaults, ToggleMiniMode: binding(34, 15) },
     url: 'https://www.bilibili.com/video/BV1Q541167Qg/?' + 'abc'.repeat(40),
-    version: '2.0.1', warning: '', mini: mode === 'mini',
+    version: '2.0.2', warning: '', mini: mode === 'mini',
     locked: false, skipped: '', smoke: false
   }
   await page.setViewportSize({ width, height })
-  await page.addInitScript(({state, label}) => {
+  await page.addInitScript(({state, label, signed}) => {
+    let rejectDownload: (reason: string) => void
     const calls: unknown[] = []
     const callbacks: Function[] = []
     const events = new Map<string, number>()
@@ -31,7 +32,17 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
             return args.handler
           }
           if (cmd === 'initial') return state
-          if (cmd === 'check_update') return { version:'2.0.2', signed:false }
+          if (cmd === 'check_update') return { version:'2.0.3', signed }
+          if (cmd === 'install_update') {
+            calls.push({cmd,version:args.version})
+            args.progress.onmessage({received: 3, total: 4})
+            return new Promise((_, reject) => {
+              rejectDownload = reject
+              Object.assign(window, {fail: () => reject('签名验证失败，已停止安装')})
+            })
+          }
+          if (cmd === 'cancel_update') rejectDownload('已取消下载')
+          if (cmd === 'releases') calls.push({cmd})
           if (cmd === 'action') {
             calls.push(args)
             if (args.input === 'bad') throw new Error('请输入有效的 B 站链接或 BV 号')
@@ -44,7 +55,7 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
         }
       }
     })
-  }, {state, label: mode === 'settings' ? 'preferences' : 'controls'})
+  }, {state, label: mode === 'settings' ? 'preferences' : 'controls', signed})
   await page.goto('/')
   await expect(page.locator(mode === 'settings' ? '.preferences' : 'nav')).toBeVisible()
 }
@@ -148,5 +159,34 @@ test('更新跳过与取消改键', async ({page}) => {
   await page.getByRole('button',{name:'检查更新'}).click()
   await expect(page.getByRole('button',{name:'发布页'})).toBeVisible()
   await page.getByRole('button',{name:'取消'}).click()
-  expect(await page.evaluate(() => (window as any).calls)).toEqual([{name:'skip',input:'2.0.2'}, {name:'cancel'}])
+  expect(await page.evaluate(() => (window as any).calls)).toEqual([{name:'skip',input:'2.0.3'}, {name:'cancel'}])
+})
+
+test('应用内更新显示进度，允许取消、重试和验证失败后手动下载', async ({page}) => {
+  await boot(page, 360, 420, 'settings', true)
+  const install = page.getByRole('button', {name:'更新并重启'})
+  await install.click()
+  await expect(page.getByRole('progressbar')).toHaveJSProperty('value', 75)
+  await expect(page.getByText('正在下载 75%')).toBeVisible()
+  await expect(page.getByRole('button', {name:'保存'})).toBeDisabled()
+  await checkGeometry(page)
+  await page.locator('main').evaluate(el => el.scrollTop = el.scrollHeight)
+  await capture(page, 'updater-progress')
+  await page.getByRole('button', {name:'取消下载'}).click()
+  await expect(page.getByText('已取消下载')).toBeVisible()
+  await install.click()
+  await page.evaluate(() => (window as any).fail())
+  await expect(page.getByText(/签名验证失败/)).toBeVisible()
+  await page.getByRole('button', {name:'发布页'}).click()
+  expect(await page.evaluate(() => (window as any).calls)).toEqual([
+    {cmd:'install_update', version:'2.0.3'}, {cmd:'install_update', version:'2.0.3'}, {cmd:'releases'}
+  ])
+})
+
+test('未保存的设置不会被重启丢弃', async ({page}) => {
+  await boot(page, 360, 420, 'settings', true)
+  await page.getByRole('spinbutton').fill('35')
+  await page.getByRole('button', {name:'更新并重启'}).click()
+  await expect(page.getByText(/请先保存更改/)).toBeVisible()
+  expect(await page.evaluate(() => (window as any).calls)).toEqual([])
 })

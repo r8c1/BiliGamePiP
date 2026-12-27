@@ -15,6 +15,14 @@
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE3MDM5NjI5RjlERjk4NDAKUldSQW1OLzVLWllERjZNeGtYN3pyMnVzVUZwd1BwWkhNdDBSeSswVWlQQ1JOV0hXbjFtNm9Wd00K",
+      "endpoints": ["https://github.com/r8c1/BiliGamePiP/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

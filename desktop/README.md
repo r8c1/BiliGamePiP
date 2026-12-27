@@ -52,4 +52,10 @@ Playwright 使用独立的桌面接口模拟和播放器页面，覆盖工具栏
 
 [Windows 2.x 工作流](../.github/workflows/desktop-windows.yml) 在 main 上构建并测试客户端，上传安装包、免安装 ZIP 和校验值。发布时使用通过测试的提交和对应构建产物。1.4 的代码和工作流见 [legacy/1.4 分支](https://github.com/r8c1/BiliGamePiP/tree/legacy/1.4)。从 1.x 升级请用完整安装程序，切勿用 1.x 的补丁包覆盖。
 
-客户端默认通过 GitHub Releases 检查稳定版，允许跳过更新和手动打开发布页。只有在构建时设置 `BGP_UPDATER_PUBLIC_KEY` 并提供匹配版本的 `latest.json` 时才显示安装操作。Tauri updater 会校验包签名。正式启用前需在受信任的发布环境配置独立签名密钥、生成签名更新包及清单，并在旧版和新版间实测。不要把私钥放进仓库或测试构建。
+2.0.2 起，安装版读取 GitHub 最新正式版的 `latest.json`，通过 Tauri updater 校验 NSIS 安装包和签名中的版本号，安装完成后自动重启。免安装版保留发布页入口。2.0.0 和 2.0.1 需要手动安装一次。Windows CI 用独立临时密钥和本地服务测试损坏的下载、签名版本不符，以及候选版更新到实际发布包和自动重启。
+
+正式版由发布者在本地签名。配置中的公钥和签名私钥必须配套，请单独加密备份私钥，切勿上传到仓库、构建产物或 Release。不要随意替换公钥，已有客户端只信任内置公钥。
+
+1. 下载并核对通过测试的 Windows 构建产物，解压到 `publish/<版本号>/`。
+2. 在 `desktop` 目录运行 `node scripts/sign-update.mjs ../publish/<版本号>`。默认使用 `~/.tauri/biligamepip-updater.key` 和对应的 `.pub` 文件，也可以通过 `TAURI_SIGNING_PRIVATE_KEY_PATH` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 指定密钥位置和密码。
+3. 将原始安装包、免安装 ZIP、`SHA256SUMS.txt`、安装包的 `.sig` 和 `latest.json` 一起发布到同一 GitHub 正式版本。检查最新清单的 `windows-x86_64` 地址、版本和签名与安装包一致。更新签名与 Windows Authenticode 代码签名相互独立。

@@ -128,6 +128,10 @@ fn remember(win: &Window, state: &Desktop) -> DesktopResult {
     state.persist()
 }
 
+pub fn save_before_update(app: &AppHandle) -> DesktopResult {
+    remember(&main_window(app)?, &app.state::<Desktop>())
+}
+
 fn switch(app: &AppHandle, next: Mode) -> DesktopResult {
     let state = app.state::<Desktop>();
     let win = main_window(app)?;
@@ -203,8 +207,11 @@ fn preferences(app: &AppHandle, open: bool) -> DesktopResult {
         window.show()?;
         window.set_focus()?;
         state.keys.bind(None)?;
-        app.emit_to(EventTarget::webview("preferences"), "edit", snapshot(app))?;
+        if !crate::updates::downloading() {
+            app.emit_to(EventTarget::webview("preferences"), "edit", snapshot(app))?;
+        }
     } else {
+        crate::updates::cancel_download();
         window.hide()?;
         state.resume()?;
         publish(app);

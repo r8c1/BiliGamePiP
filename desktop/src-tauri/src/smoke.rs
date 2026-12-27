@@ -89,8 +89,38 @@ fn check(app: &AppHandle) -> Result<(), i32> {
     ) {
         return Err(10);
     }
+    // Only the disposable CI debug client drives an update. The release
+    // installer restarts into the ordinary offline smoke test.
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|arg| arg == "--test-update") {
+        return exercise_update(&settings);
+    }
     desktop::dispatch(app, "cancel");
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn exercise_update(settings: &Webview) -> Result<(), i32> {
+    settings
+        .eval("document.querySelector('.updates h2 button').click()")
+        .map_err(|_| 11)?;
+    for (code, expected) in [(12, "签名验证失败"), (13, "签名版本不匹配"), (14, "")] {
+        if !rendered(
+            settings,
+            "document.querySelector('.update button.primary:enabled')",
+        ) {
+            return Err(code);
+        }
+        settings
+            .eval("document.querySelector('.update button.primary').click()")
+            .map_err(|_| code)?;
+        if !expected.is_empty() && !rendered(settings, &format!("document.querySelector('.updates [role=status]').textContent.includes('{expected}')")) {
+            return Err(code);
+        }
+    }
+    // On success the updater exits this process and launches NSIS.
+    thread::sleep(Duration::from_secs(30));
+    Err(15)
 }
 
 pub fn start(app: AppHandle) {

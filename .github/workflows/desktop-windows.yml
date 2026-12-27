@@ -46,7 +46,9 @@ jobs:
             desktop/src-tauri/target/release/build
             desktop/src-tauri/target/release/.fingerprint
           key: windows-rust-v2-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}-${{ hashFiles('desktop/src-tauri/src/**') }}
-          restore-keys: windows-rust-v2-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}-
+          restore-keys: |
+            windows-rust-v2-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}-
+            windows-rust-v2-
       - name: Install frontend dependencies
         run: npm ci
       - name: Check and build controls
@@ -73,6 +75,8 @@ jobs:
           if ($app.ExitCode -ne 0) { throw "Smoke test failed with code $($app.ExitCode)" }
       - name: Test the 1.4 upgrade and installed application
         run: ./scripts/test-windows-upgrade.ps1
+      - name: Verify signed in-app update and automatic restart
+        run: node scripts/test-windows-update.mjs
       - name: Save the installer preview
         uses: actions/upload-artifact@v4
         if: always()

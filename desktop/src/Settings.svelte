@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { invoke } from '@tauri-apps/api/core'
-  import { ArrowUpRight, Keyboard, Monitor, Moon, Sun, SlidersHorizontal, RefreshCw } from '@lucide/svelte'
+  import { Channel, invoke } from '@tauri-apps/api/core'
+  import { ArrowUpRight, Download, Keyboard, Monitor, Moon, Sun, SlidersHorizontal, RefreshCw } from '@lucide/svelte'
   import { action, capture, keys, keyLabel, shortcuts, type Shortcut, type Snapshot, type Update } from './bridge'
 
   let { initial }: { initial: Snapshot } = $props()
@@ -16,6 +16,10 @@
   let error = $state(untrack(() => initial.warning))
   let status = $state('')
   let busy = $state(false)
+  let downloading = $state(false)
+  let percent = $state<number>()
+  let failed = $state(false)
+  let changed = $derived(JSON.stringify(draft) !== JSON.stringify(initial.prefs))
   let available = $state.raw<Update | null>(null)
 
   onMount(() => {
@@ -25,6 +29,10 @@
   $effect(() => { document.documentElement.dataset.theme = draft.Theme })
 
   function keydown(e: KeyboardEvent) {
+    if (downloading) {
+      if (e.key === 'Escape') void cancelDownload()
+      return
+    }
     if (recording === null) {
       if (e.key === 'Escape') void perform('cancel')
       return
@@ -52,7 +60,7 @@
   }
 
   async function perform(name: 'save' | 'cancel') {
-    if (saving) return
+    if (saving || downloading) return
     saving = true
     error = ''
     try {
@@ -62,25 +70,55 @@
   }
 
   async function check(automatic = false) {
+    if (busy) return
     busy = true
+    failed = false
     status = automatic ? '' : '正在检查更新…'
     available = null
     try {
       const update = await invoke<Update | null>('check_update')
       if (update && (!automatic || update.version !== initial.skipped)) available = update
       else if (!automatic) status = '没有可用的新版本'
-    } catch (e) { if (!automatic) status = String(e) }
+    } catch (e) { if (!automatic) { status = String(e); failed = true } }
     finally { busy = false }
   }
   async function install(update: Update) {
+    if (busy || saving) return
+    if (!update.signed) return openRelease()
+    if (changed) {
+      status = '请先保存更改，再打开设置安装更新。'
+      return
+    }
     busy = true
+    downloading = true
+    failed = false
+    percent = undefined
+    status = '正在连接更新服务…'
+    const progress = new Channel<{received: number, total: number | null}>()
+    progress.onmessage = ({received, total}) => {
+      if (!downloading) return
+      percent = total ? Math.min(100, Math.floor(received * 100 / total)) : undefined
+      status = percent === 100 ? '正在验证签名…' : percent === undefined
+        ? '已下载 ' + (received / 1048576).toFixed(1) + ' MB' : '正在下载 ' + percent + '%'
+    }
     try {
-      if (update.signed) {
-        status = '正在下载并验证签名…'
-        await invoke('install_update', {version: update.version})
-      } else await invoke('releases')
-    } catch (e) { status = String(e) }
-    finally { busy = false }
+      await invoke('install_update', {version: update.version, progress})
+      status = '即将重启并安装…'
+    } catch (e) {
+      status = String(e)
+      failed = status !== '已取消下载'
+    } finally {
+      downloading = false
+      busy = false
+    }
+  }
+  async function cancelDownload() {
+    try { await invoke('cancel_update') }
+    catch (e) { status = String(e) }
+  }
+  async function openRelease() {
+    try { await invoke('releases') }
+    catch (e) { status = String(e) }
   }
   async function skip(version: string) {
     try {
@@ -94,6 +132,7 @@
 <svelte:window onkeydown={keydown} />
 <form class="preferences" onsubmit={e => { e.preventDefault(); perform('save') }}>
   <main>
+    <fieldset disabled={downloading}>
     <section>
       <h2><SlidersHorizontal />播放与外观</h2>
       <div class="row">
@@ -135,27 +174,33 @@
       {/each}
     </section>
 
-    <section>
+    </fieldset>
+    <section class="updates">
       <h2><RefreshCw />版本更新<small>v{initial.version}</small>
         <button type="button" class="text-link" disabled={busy} onclick={() => check()}>检查更新</button>
       </h2>
-      <label class="auto"><input type="checkbox" bind:checked={draft.CheckUpdates} />启动时检查更新</label>
+      <label class="auto"><input type="checkbox" disabled={downloading} bind:checked={draft.CheckUpdates} />启动时检查更新</label>
       {#if available}
         <div class="row update">
           <span>发现 v{available.version}</span>
-          <button type="button" disabled={busy} onclick={() => available && skip(available.version)}>跳过</button>
-          <button type="button" disabled={busy} onclick={() => available && install(available)}>
-            {available.signed ? '安装更新' : '发布页'}<ArrowUpRight />
-          </button>
+          {#if downloading}
+            <button type="button" onclick={cancelDownload}>取消下载</button>
+          {:else}
+            <button type="button" disabled={busy} onclick={() => available && skip(available.version)}>跳过</button>
+            <button type="button" class={{primary: available.signed}} disabled={busy || saving} onclick={() => available && install(available)}>
+              {#if available.signed}<Download />更新并重启{:else}发布页<ArrowUpRight />{/if}
+            </button>
+          {/if}
         </div>
       {/if}
-      <p class="hint" role="status">{status}</p>
+      {#if downloading}<progress max="100" value={percent} aria-label="更新下载进度"></progress>{/if}
+      <p class="hint" role="status">{status}{#if failed}<button type="button" class="text-link" onclick={openRelease}>发布页<ArrowUpRight /></button>{/if}</p>
     </section>
   </main>
 
   <footer>
     {#if error}<span class="error" role="alert">{error}</span>{/if}
-    <button type="button" disabled={saving} onclick={() => perform('cancel')}>取消</button>
-    <button class="primary" type="submit" disabled={saving || recording !== null}>保存</button>
+    <button type="button" disabled={saving || downloading} onclick={() => perform('cancel')}>取消</button>
+    <button class="primary" type="submit" disabled={saving || downloading || recording !== null}>保存</button>
   </footer>
 </form>
