@@ -9,6 +9,8 @@ mod model;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
+mod smoke;
+#[cfg(windows)]
 mod updates;
 
 #[cfg(windows)]

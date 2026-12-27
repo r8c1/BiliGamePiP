@@ -11,6 +11,7 @@ url = "2"
 
 [target.'cfg(windows)'.dependencies]
 semver = "1"
+webview2-com = "0.39"
 tauri = { version = "2", features = ["tray-icon", "unstable", "image-ico"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }

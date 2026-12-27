@@ -14,6 +14,24 @@ pub fn allowed(url: &Url) -> bool {
         })
 }
 
+// A transient sign-in redirect is never a useful startup page.
+pub fn restorable(url: &Url) -> bool {
+    allowed(url)
+        && !matches!(url.domain(), Some("passport.bilibili.com"))
+        && !url.query_pairs().any(|(key, _)| {
+            matches!(
+                key.to_ascii_lowercase().as_str(),
+                "access_key"
+                    | "access_token"
+                    | "refresh_token"
+                    | "sessdata"
+                    | "bili_jct"
+                    | "auth_code"
+                    | "ticket"
+            )
+        })
+}
+
 pub fn destination(input: &str) -> Result<Url, String> {
     let text = input.trim();
     let address = if text.is_empty() {
@@ -172,8 +190,10 @@ impl Settings {
         settings.mini_width = settings.mini_width.clamp(280, 7680);
         settings.mini_height = settings.mini_height.clamp(160, 4320);
         settings.last_url = destination(&settings.last_url)
+            .ok()
+            .filter(restorable)
             .map(|url| url.to_string())
-            .unwrap_or_else(|_| HOME.into());
+            .unwrap_or_else(|| HOME.into());
         if !path.exists() {
             settings.save(path)?;
         }
@@ -281,6 +301,19 @@ mod tests {
         ] {
             assert!(destination(unsafe_url).is_err(), "{unsafe_url}");
         }
+    }
+
+    #[test]
+    fn restore_episodes_without_login_redirects() {
+        assert!(restorable(
+            &destination("www.bilibili.com/video/BV1Q541167Qg?p=8").unwrap()
+        ));
+        assert!(!restorable(
+            &destination("passport.bilibili.com/login").unwrap()
+        ));
+        assert!(!restorable(
+            &destination("www.bilibili.com/?access_token=example").unwrap()
+        ));
     }
 
     #[test]

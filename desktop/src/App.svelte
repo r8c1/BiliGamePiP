@@ -21,7 +21,7 @@
     editId++
   }
   $effect(() => {
-    if (data) document.documentElement.dataset.theme = data.prefs.Theme
+    if (!settings && data) document.documentElement.dataset.theme = data.prefs.Theme
   })
 
   onMount(() => {

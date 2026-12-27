@@ -40,7 +40,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri -- build --ci --bundles nsis -- --locked
 ```
 
-安装程序输出到 `src-tauri/target/release/bundle/nsis/`。退出已运行的 2.0 后，用 `biligamepip.exe --smoke-test` 检查打包后的前端握手、小窗、穿透、恢复与设置窗口。该模式加载本地页面，跳过线上检查和全局快捷键注册。退出码 0 表示通过，2 表示窗口操作失败，3 表示本地前端握手超时。
+安装程序输出到 `src-tauri/target/release/bundle/nsis/`。退出已运行的 2.0 后，用 `biligamepip.exe --smoke-test` 检查打包后的前端握手、小窗、穿透、恢复与设置窗口。该模式加载本地页面，跳过线上检查和全局快捷键注册。退出码 0 表示通过。非零退出码对应 src-tauri/src/smoke.rs 中的失败步骤。
 
 Playwright 使用独立的桌面接口模拟和播放器页面，覆盖工具栏、改键、进度边界和动态直播容器。发布前仍需在 Windows 真机检查登录、弹幕、不同 DPI 显示器间拖动、游戏内热键和鼠标穿透。建议使用无边框窗口游戏。
 

@@ -4,14 +4,7 @@ use crate::{
     native::{self, Result as DesktopResult},
 };
 use serde::Serialize;
-use std::{
-    path::PathBuf,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Mutex,
-    },
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -33,7 +26,6 @@ struct Desktop {
     session: Mutex<Session>,
     keys: Hotkeys,
     smoke: bool,
-    ready: AtomicBool,
 }
 
 impl Desktop {
@@ -114,9 +106,6 @@ pub fn trusted(view: &Webview) -> Result<(), String> {
 #[tauri::command]
 pub async fn initial(webview: Webview, app: AppHandle) -> Result<Snapshot, String> {
     trusted(&webview)?;
-    if webview.label() == "controls" {
-        app.state::<Desktop>().ready.store(true, Ordering::Release);
-    }
     Ok(snapshot(&app))
 }
 
@@ -208,6 +197,8 @@ fn preferences(app: &AppHandle, open: bool) -> DesktopResult {
         .get_webview_window("preferences")
         .ok_or("设置窗口未就绪")?;
     if open {
+        let pinned = state.read().mode != Mode::Browse;
+        window.set_always_on_top(pinned)?;
         window.unminimize()?;
         window.show()?;
         window.set_focus()?;
@@ -415,6 +406,48 @@ fn watch_pointer(app: AppHandle) {
     });
 }
 
+fn remember_page(app: &AppHandle, url: &Url) {
+    if !model::restorable(url) {
+        return;
+    }
+    let state = app.state::<Desktop>();
+    {
+        let mut s = state.read();
+        if s.settings.last_url == url.as_str() {
+            return;
+        }
+        s.settings.last_url = url.to_string();
+    }
+    publish(app);
+}
+
+// WebView2 SourceChanged also fires for pushState / replaceState, including
+// episodes selected without a full navigation. The player has no IPC grant.
+fn watch_source(view: &Webview) -> DesktopResult {
+    use webview2_com::{take_pwstr, SourceChangedEventHandler};
+    let app = view.app_handle().clone();
+    view.with_webview(move |platform| unsafe {
+        let Ok(core) = platform.controller().CoreWebView2() else {
+            return;
+        };
+        let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
+            if let Some(sender) = sender {
+                let mut source = Default::default();
+                sender.Source(&mut source)?;
+                if let Ok(url) = Url::parse(&take_pwstr(source)) {
+                    remember_page(&app, &url);
+                }
+            }
+            Ok(())
+        }));
+        // WebView2 owns the handler for the life of the player. Full navigations
+        // are still tracked by on_page_load if this hook is unavailable.
+        let mut token = 0;
+        let _ = core.add_SourceChanged(&handler, &mut token);
+    })?;
+    Ok(())
+}
+
 fn create_windows(app: &App, smoke: bool, url: Url) -> DesktopResult {
     let win = WindowBuilder::new(app, "main")
         .title("BiliGamePiP")
@@ -460,23 +493,18 @@ fn create_windows(app: &App, smoke: bool, url: Url) -> DesktopResult {
             if payload.event() != PageLoadEvent::Finished || !model::allowed(payload.url()) {
                 return;
             }
-            let app = view.app_handle().clone();
-            let state = app.state::<Desktop>();
-            let mini = {
-                let mut s = state.read();
-                s.settings.last_url = payload.url().to_string();
-                s.mode != Mode::Browse
-            };
+            remember_page(view.app_handle(), payload.url());
+            let mini = view.state::<Desktop>().read().mode != Mode::Browse;
             if mini {
                 let _ = view.eval("window.__bgp?.mini()");
             }
-            publish(&app);
         });
-    win.add_child(
+    let webview = win.add_child(
         builder,
         LogicalPosition::new(0., 56.),
         LogicalSize::new(1120., 696.),
     )?;
+    watch_source(&webview)?;
     native::layout(&win, Mode::Browse, false)?;
     let main = win.clone();
     win.on_window_event(move |event| {
@@ -550,7 +578,6 @@ pub fn setup(app: &mut App) -> DesktopResult {
         path,
         keys: Hotkeys::start(app.handle().clone())?,
         smoke,
-        ready: AtomicBool::new(false),
         session: Mutex::new(Session {
             settings,
             mode: Mode::Browse,
@@ -564,33 +591,9 @@ pub fn setup(app: &mut App) -> DesktopResult {
     app.state::<Desktop>().resume()?;
     publish(app.handle());
     if smoke {
-        smoke_test(app.handle().clone());
+        crate::smoke::start(app.handle().clone());
     } else {
         watch_pointer(app.handle().clone());
     }
     Ok(())
-}
-fn smoke_test(app: AppHandle) {
-    std::thread::spawn(move || {
-        for _ in 0..150 {
-            if app.state::<Desktop>().ready.load(Ordering::Acquire) {
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    let test = || -> DesktopResult {
-                        for action in ["mini", "lock", "lock", "restore", "settings", "cancel"] {
-                            run_action(&handle, action, None, None)?;
-                        }
-                        if handle.state::<Desktop>().read().mode != Mode::Browse {
-                            return Err("未退出小窗".into());
-                        }
-                        Ok(())
-                    };
-                    handle.exit(if test().is_ok() { 0 } else { 2 });
-                });
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        app.exit(3);
-    });
 }
