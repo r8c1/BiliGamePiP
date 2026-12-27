@@ -79,7 +79,7 @@ public static class UpdateService
         get
         {
             var raw = Assembly.GetExecutingAssembly().GetName().Version;
-            if (raw is null) return new Version(1, 3, 0);
+            if (raw is null) return new Version(1, 4, 0);
             return new Version(raw.Major, raw.Minor, Math.Max(0, raw.Build));
         }
     }
