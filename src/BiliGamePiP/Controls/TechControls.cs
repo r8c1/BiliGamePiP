@@ -2,26 +2,27 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace BiliGamePiP.Controls;
 
 internal static class TechTheme
 {
-    public static readonly Color BgWindow = Color.FromArgb(14, 16, 24);
-    public static readonly Color BgSurface = Color.FromArgb(20, 23, 35);
-    public static readonly Color BgSurfaceHover = Color.FromArgb(29, 33, 49);
-    public static readonly Color BgInput = Color.FromArgb(17, 20, 31);
-    public static readonly Color BorderSubtle = Color.FromArgb(39, 44, 64);
-    public static readonly Color BorderBright = Color.FromArgb(62, 70, 102);
+    public static readonly Color BgWindow = Color.FromArgb(20, 20, 22);
+    public static readonly Color BgSurface = Color.FromArgb(29, 29, 32);
+    public static readonly Color BgSurfaceHover = Color.FromArgb(42, 42, 46);
+    public static readonly Color BgPressed = Color.FromArgb(51, 51, 56);
+    public static readonly Color BgInput = Color.FromArgb(16, 16, 18);
+    public static readonly Color BorderSubtle = Color.FromArgb(49, 49, 54);
+    public static readonly Color BorderBright = Color.FromArgb(71, 71, 77);
 
-    public static readonly Color TextPrimary = Color.FromArgb(241, 244, 252);
-    public static readonly Color TextSecondary = Color.FromArgb(152, 160, 186);
-
+    public static readonly Color TextPrimary = Color.FromArgb(245, 245, 246);
+    public static readonly Color TextSecondary = Color.FromArgb(185, 185, 194);
+    public static readonly Color TextMuted = Color.FromArgb(154, 154, 164);
     public static readonly Color AccentPink = Color.FromArgb(251, 114, 153);
-    public static readonly Color AccentPinkStrong = Color.FromArgb(255, 79, 139);
-    public static readonly Color AccentCyan = Color.FromArgb(56, 189, 248);
+    public static readonly Color AccentHover = Color.FromArgb(255, 142, 174);
+    public static readonly Color AccentPressed = Color.FromArgb(235, 98, 137);
+    public static readonly Color Error = Color.FromArgb(255, 150, 140);
 
     public static GraphicsPath CreateRoundedRect(RectangleF rect, float radius)
     {
@@ -51,31 +52,31 @@ internal static class TechTheme
 public enum TechButtonVariant
 {
     Ghost,
-    PrimaryGradient,
-    CyanAccent
+    Primary,
+    Quiet
 }
 
-public sealed class TechButton : Control
+public sealed class TechButton : Button
 {
     private bool _hover;
     private bool _pressed;
 
-    public TechButtonVariant Variant { get; set; } = TechButtonVariant.Ghost;
-    public int CornerRadius { get; set; } = 9;
+    public TechButtonVariant Variant { get; set; }
+    public LineIcon Glyph { get; set; }
+    public int CornerRadius { get; set; } = 8;
 
     public TechButton()
     {
-        SetStyle(
-            ControlStyles.AllPaintingInWmPaint |
-            ControlStyles.OptimizedDoubleBuffer |
-            ControlStyles.UserPaint |
-            ControlStyles.ResizeRedraw |
-            ControlStyles.Selectable,
-            true);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        UseVisualStyleBackColor = false;
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+        BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
         ForeColor = TechTheme.TextPrimary;
-        Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular);
-        Size = new Size(92, 32);
+        Font = new Font("Microsoft YaHei UI", 9f);
+        Size = new Size(96, 32);
+        Margin = Padding.Empty;
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -89,18 +90,14 @@ public sealed class TechButton : Control
     {
         base.OnMouseLeave(e);
         _hover = false;
-        _pressed = false;
         Invalidate();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left)
-        {
-            _pressed = true;
-            Invalidate();
-        }
+        _pressed = e.Button == MouseButtons.Left;
+        Invalidate();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -112,63 +109,47 @@ public sealed class TechButton : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        if (Width <= 1 || Height <= 1) return;
-
+        if (Width < 4 || Height < 4) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        bool focus = Focused && ShowFocusCues;
+        bool primary = Variant == TechButtonVariant.Primary && Enabled;
+        bool quiet = Variant == TechButtonVariant.Quiet;
+        bool pressed = Enabled && _hover && _pressed;
+        Color bg = primary
+            ? (pressed ? TechTheme.AccentPressed : _hover ? TechTheme.AccentHover : TechTheme.AccentPink)
+            : (pressed ? TechTheme.BgPressed : _hover && Enabled ? TechTheme.BgSurfaceHover :
+                quiet ? Color.Transparent : TechTheme.BgSurface);
+        Color ink = !Enabled ? TechTheme.TextMuted : primary ? TechTheme.BgInput : ForeColor;
 
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        if (rect.Width <= 1 || rect.Height <= 1) return;
-
-        using var path = TechTheme.CreateRoundedRect(rect, CornerRadius);
-
-        if (!Enabled)
+        var rect = new RectangleF(1, 1, Width - 2, Height - 2);
+        using var path = TechTheme.CreateRoundedRect(rect, LogicalToDeviceUnits(CornerRadius));
+        using var brush = new SolidBrush(bg);
+        g.FillPath(brush, path);
+        if (focus || (!primary && !quiet))
         {
-            using var disBrush = new SolidBrush(Color.FromArgb(26, 29, 42));
-            g.FillPath(disBrush, path);
-            using var disPen = new Pen(TechTheme.BorderSubtle, 1f);
-            g.DrawPath(disPen, path);
-        }
-        else if (Variant == TechButtonVariant.PrimaryGradient)
-        {
-            Color c1 = _pressed ? Color.FromArgb(220, 82, 124) : (_hover ? Color.FromArgb(255, 128, 166) : TechTheme.AccentPink);
-            Color c2 = _pressed ? Color.FromArgb(224, 58, 114) : (_hover ? Color.FromArgb(255, 95, 152) : TechTheme.AccentPinkStrong);
-            using var brush = new LinearGradientBrush(rect, c1, c2, 15f);
-            g.FillPath(brush, path);
-        }
-        else if (Variant == TechButtonVariant.CyanAccent)
-        {
-            Color bg = _pressed
-                ? Color.FromArgb(28, 66, 92)
-                : (_hover ? Color.FromArgb(30, 82, 115) : Color.FromArgb(22, 56, 82));
-            using var brush = new SolidBrush(bg);
-            g.FillPath(brush, path);
-            using var pen = new Pen(Color.FromArgb(140, TechTheme.AccentCyan), 1f);
-            g.DrawPath(pen, path);
-        }
-        else
-        {
-            Color bg = _pressed
-                ? Color.FromArgb(35, 40, 58)
-                : (_hover ? TechTheme.BgSurfaceHover : TechTheme.BgSurface);
-            using var brush = new SolidBrush(bg);
-            g.FillPath(brush, path);
-            using var pen = new Pen(_hover ? TechTheme.BorderBright : TechTheme.BorderSubtle, 1f);
+            using var pen = new Pen(focus ? (primary ? TechTheme.TextPrimary : TechTheme.AccentPink)
+                : _hover ? TechTheme.BorderBright : TechTheme.BorderSubtle, focus ? 2 : 1);
             g.DrawPath(pen, path);
         }
 
-        Color textColor = !Enabled
-            ? TechTheme.TextSecondary
-            : (Variant == TechButtonVariant.CyanAccent ? Color.FromArgb(186, 234, 255) : ForeColor);
-
-        TextRenderer.DrawText(
-            g,
-            Text,
-            Font,
-            new Rectangle(0, 0, Width, Height),
-            textColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
+            TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+        int inset = LogicalToDeviceUnits(4);
+        var textRect = Rectangle.Inflate(ClientRectangle, -inset, 0);
+        if (Glyph != LineIcon.None)
+        {
+            int size = LogicalToDeviceUnits(16);
+            int gap = Text.Length == 0 ? 0 : LogicalToDeviceUnits(8);
+            int label = Text.Length == 0 ? 0 : TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags).Width;
+            int x = Math.Max(inset, (Width - label - size - gap) / 2);
+            IconPainter.Draw(g, Glyph, new Rectangle(x, (Height - size) / 2, size, size), ink);
+            textRect.X = x + size + gap;
+            textRect.Width = Width - textRect.X - inset;
+        }
+        if (Text.Length != 0 && textRect.Width > 0)
+            TextRenderer.DrawText(g, Text, Font, textRect, ink,
+                Glyph == LineIcon.None ? flags | TextFormatFlags.HorizontalCenter : flags);
     }
 }
 
@@ -199,7 +180,7 @@ public sealed class TechCardPanel : Panel
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         if (rect.Width <= 1 || rect.Height <= 1) return;
 
-        using var path = TechTheme.CreateRoundedRect(rect, CornerRadius);
+        using var path = TechTheme.CreateRoundedRect(rect, LogicalToDeviceUnits(CornerRadius));
         using var fill = new SolidBrush(CardBackColor);
         using var pen = new Pen(CardBorderColor, 1f);
         g.FillPath(fill, path);
@@ -248,13 +229,15 @@ public sealed class TechAddressBar : Control
             ControlStyles.UserPaint,
             true);
         Cursor = Cursors.IBeam;
+        TabStop = false;
 
         _inner = new TextBox
         {
             BorderStyle = BorderStyle.None,
             BackColor = TechTheme.BgInput,
             ForeColor = TechTheme.TextPrimary,
-            Font = new Font("Microsoft YaHei UI", 9.2f),
+            AccessibleName = "B 站链接或 BV 号",
+            Font = new Font("Microsoft YaHei UI", 9.5f),
             Anchor = AnchorStyles.Left | AnchorStyles.Right
         };
 
@@ -291,7 +274,7 @@ public sealed class TechAddressBar : Control
         if (_inner is null) return;
         int h = _inner.PreferredHeight;
         int y = Math.Max(2, (Height - h) / 2);
-        _inner.Bounds = new Rectangle(30, y, Math.Max(40, Width - 42), h);
+        _inner.Bounds = new Rectangle(LogicalToDeviceUnits(36), y, Math.Max(1, Width - LogicalToDeviceUnits(48)), h);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -303,20 +286,15 @@ public sealed class TechAddressBar : Control
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         if (rect.Width <= 1 || rect.Height <= 1) return;
 
-        using var path = TechTheme.CreateRoundedRect(rect, Height / 2f - 1f);
+        using var path = TechTheme.CreateRoundedRect(rect, LogicalToDeviceUnits(8));
         using var fill = new SolidBrush(TechTheme.BgInput);
         using var pen = new Pen(_focused ? TechTheme.AccentPink : TechTheme.BorderSubtle, _focused ? 1.4f : 1f);
         g.FillPath(fill, path);
         g.DrawPath(pen, path);
 
-        using var glyphFont = new Font("Segoe UI Symbol", 10.5f);
-        TextRenderer.DrawText(
-            g,
-            "⌕",
-            glyphFont,
-            new Rectangle(8, 0, 20, Height),
-            _focused ? TechTheme.AccentPink : TechTheme.TextSecondary,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        int size = LogicalToDeviceUnits(16);
+        IconPainter.Draw(g, LineIcon.Link, new Rectangle(LogicalToDeviceUnits(12), (Height - size) / 2, size, size),
+            _focused ? TechTheme.AccentPink : TechTheme.TextMuted);
     }
 }
 
@@ -365,7 +343,38 @@ public sealed class TechSlider : Control
             ControlStyles.UserPaint,
             true);
         Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleRole = AccessibleRole.Slider;
         Height = 28;
+    }
+
+    protected override bool IsInputKey(Keys keyData) =>
+        (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down || base.IsInputKey(keyData);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        switch (e.KeyCode)
+        {
+            case Keys.Left or Keys.Down: Value--; break;
+            case Keys.Right or Keys.Up: Value++; break;
+            case Keys.Home: Value = Minimum; break;
+            case Keys.End: Value = Maximum; break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
+        Invalidate();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -395,7 +404,7 @@ public sealed class TechSlider : Control
 
     private void UpdateFromMouse(int x)
     {
-        int pad = 9;
+        int pad = LogicalToDeviceUnits(12);
         int trackW = Math.Max(1, Width - pad * 2);
         double ratio = Math.Clamp((x - pad) / (double)trackW, 0.0, 1.0);
         Value = (int)Math.Round(_minimum + ratio * (_maximum - _minimum));
@@ -408,14 +417,14 @@ public sealed class TechSlider : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        int pad = 9;
-        int trackH = 6;
+        int pad = LogicalToDeviceUnits(12);
+        int trackH = LogicalToDeviceUnits(4);
         int trackY = (Height - trackH) / 2;
         int trackW = Math.Max(1, Width - pad * 2);
 
         var trackRect = new RectangleF(pad, trackY, trackW, trackH);
         using (var trackPath = TechTheme.CreateRoundedRect(trackRect, 3f))
-        using (var trackBrush = new SolidBrush(Color.FromArgb(40, 46, 66)))
+        using (var trackBrush = new SolidBrush(TechTheme.BorderBright))
         {
             g.FillPath(trackBrush, trackPath);
         }
@@ -424,20 +433,22 @@ public sealed class TechSlider : Control
         float fillW = Math.Max(6f, trackW * ratio);
         var fillRect = new RectangleF(pad, trackY, fillW, trackH);
         using (var fillPath = TechTheme.CreateRoundedRect(fillRect, 3f))
-        using (var fillBrush = new LinearGradientBrush(trackRect, TechTheme.AccentPink, TechTheme.AccentCyan, 0f))
+        using (var fillBrush = new SolidBrush(TechTheme.AccentPink))
         {
             g.FillPath(fillBrush, fillPath);
         }
 
         float thumbX = pad + trackW * ratio;
-        float thumbR = 7.5f;
+        float thumbR = LogicalToDeviceUnits(7);
         var thumbRect = new RectangleF(thumbX - thumbR, Height / 2f - thumbR, thumbR * 2, thumbR * 2);
-        using var glowBrush = new SolidBrush(Color.FromArgb(65, TechTheme.AccentPink));
-        g.FillEllipse(glowBrush, thumbRect.X - 3, thumbRect.Y - 3, thumbRect.Width + 6, thumbRect.Height + 6);
-        using var thumbBrush = new SolidBrush(Color.White);
-        using var thumbPen = new Pen(TechTheme.AccentPink, 2f);
+        if (Focused && ShowFocusCues)
+        {
+            using var focusPen = new Pen(TechTheme.AccentPink, 1.5f);
+            float gap = LogicalToDeviceUnits(3);
+            g.DrawEllipse(focusPen, RectangleF.Inflate(thumbRect, gap, gap));
+        }
+        using var thumbBrush = new SolidBrush(TechTheme.TextPrimary);
         g.FillEllipse(thumbBrush, thumbRect);
-        g.DrawEllipse(thumbPen, thumbRect);
     }
 }
 
@@ -467,7 +478,8 @@ public sealed class TechProgressBar : Control
             ControlStyles.ResizeRedraw |
             ControlStyles.UserPaint,
             true);
-        Height = 10;
+        TabStop = false;
+        Height = 8;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -479,7 +491,7 @@ public sealed class TechProgressBar : Control
 
         var rect = new RectangleF(0, 0, Width, Height);
         using (var bgPath = TechTheme.CreateRoundedRect(rect, Height / 2f))
-        using (var bgBrush = new SolidBrush(Color.FromArgb(34, 39, 56)))
+        using (var bgBrush = new SolidBrush(TechTheme.BorderBright))
         {
             g.FillPath(bgBrush, bgPath);
         }
@@ -489,7 +501,7 @@ public sealed class TechProgressBar : Control
             float w = Math.Max(Height, Width * (_percent / 100f));
             var fillRect = new RectangleF(0, 0, w, Height);
             using var fillPath = TechTheme.CreateRoundedRect(fillRect, Height / 2f);
-            using var fillBrush = new LinearGradientBrush(rect, TechTheme.AccentPink, TechTheme.AccentCyan, 0f);
+            using var fillBrush = new SolidBrush(TechTheme.AccentPink);
             g.FillPath(fillBrush, fillPath);
         }
     }
@@ -503,7 +515,7 @@ public sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
-        e.TextColor = TechTheme.TextPrimary;
+        e.TextColor = e.TextFormat.HasFlag(TextFormatFlags.Right) ? TechTheme.TextMuted : TechTheme.TextPrimary;
         base.OnRenderItemText(e);
     }
 
@@ -519,9 +531,9 @@ public sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
         public override Color ToolStripDropDownBackground => TechTheme.BgSurface;
         public override Color MenuBorder => TechTheme.BorderBright;
         public override Color MenuItemBorder => Color.Transparent;
-        public override Color MenuItemSelected => Color.FromArgb(44, 50, 74);
-        public override Color MenuItemSelectedGradientBegin => Color.FromArgb(44, 50, 74);
-        public override Color MenuItemSelectedGradientEnd => Color.FromArgb(44, 50, 74);
+        public override Color MenuItemSelected => TechTheme.BgSurfaceHover;
+        public override Color MenuItemSelectedGradientBegin => TechTheme.BgSurfaceHover;
+        public override Color MenuItemSelectedGradientEnd => TechTheme.BgSurfaceHover;
         public override Color ImageMarginGradientBegin => TechTheme.BgSurface;
         public override Color ImageMarginGradientMiddle => TechTheme.BgSurface;
         public override Color ImageMarginGradientEnd => TechTheme.BgSurface;

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 320 180" width="320" height="180">
+  <title>山谷路线示意图</title>
+  <defs>
+    <path id="shore" d="M-4 4 23-5h303v61l-23 5-9 12-26 6-6 11-32 4-22-12-22-2-13 8 4 17-5 13-26 2-24-9-10 7-14-3-4 7-19 12-4 13-15 3-9 25-12 10H-6Z"/>
+    <path id="isle" d="m117 191-8-18 3-9 18-8 14-15 28-4 14-14 16-5 12-14 21 1 16 8 17-2 18-13 6-11 39-9v113Z"/>
+    <g id="forest" fill="#547355" stroke="#436450" stroke-width=".65" stroke-linejoin="round">
+      <path d="m-3 6 4-9 4 9Zm7-4 4-11 4 11Zm6 7 4-9 4 9Z"/>
+    </g>
+    <path id="hill" d="m-8 0 8-13L8 0" fill="#ae885f" stroke="#8a7551" stroke-width="1.4" stroke-linejoin="round"/>
+    <g id="mountains">
+      <use xlink:href="#hill" x="10" y="-3"/><use xlink:href="#hill" y="2"/><use xlink:href="#hill" x="17" y="4"/>
+      <path fill="#fff4c2" d="m6-10 4-6 3 6-4-1ZM-4-4l4-7 3 6-4-1ZM14-4l3-5 4 6-3-2Z"/>
+    </g>
+  </defs>
+  <rect width="320" height="180" fill="#4f919e"/>
+  <g fill="none" stroke="#8bb9b2" stroke-width="1">
+    <path d="M127 128q21 6 36 1m14-3 10-15q6-19 19-18m32 6 26 2 21-13 7-11 30-5M74 183l17-22 12-19 20-8"/>
+  </g>
+  <g stroke-linejoin="round">
+    <g fill="#699fab" stroke="#70b2b5" stroke-width="12">
+      <use xlink:href="#shore"/><use xlink:href="#isle"/>
+    </g>
+    <g fill="#d4c486" stroke="#ffe7a8" stroke-width="3">
+      <use xlink:href="#shore"/><use xlink:href="#isle"/>
+    </g>
+  </g>
+  <path fill="#a5b476" d="M0 0h272l-2 18-13 10-32-3-23 20-39-5-12 14-19 4-22 27-25-6-36 18-49 7ZM121 180l21-25 25-6 22-18 24-16 29 6 22 3 41-22 15-5v83ZM243 64l12-16 22 10 24-13 19-4v13l-21 2-14 13-23 2Z"/>
+  <path fill="#859f66" d="M0 0h153l-27 17-5 21-27 2-19 24-14-4-17 13-18-8-26 19Zm211 180 5-37 45-3 37-24 22-3v67ZM0 135l15 8 21 17-5 20H0Z"/>
+  <path fill="#b9a26c" d="M0 8h76l8 12-14 15-13 14-31 1-9 13H0ZM164 0h71l-21 17-44 13-19-14Zm96 180 28-19 6-12 26-18v49Z"/>
+  <g fill="none" stroke="#efe1a5" stroke-width="3">
+    <path d="M9 0q2 20 26 38t8 38l10 21-14 25 4 21M98 103l-16-21 17-29 28-5 29-22 15-6 9-20M101 108l11 7 31-12 16-24 33-14 31 20 30-6 10-20 54-35M133 162l25-10 40 4 20-27 38 10 33-23 31 1"/>
+  </g>
+  <path d="M142 0q4 24-16 28t-3 32q9 13-4 21t-3 44" stroke="#ffe5af" stroke-width="9" fill="none"/>
+  <path d="M142 0q4 24-16 28t-3 32q9 13-4 21t-3 44" stroke="#6cabb0" stroke-width="6" fill="none"/>
+  <path d="m105 98 16 4" stroke="#966949" stroke-width="9"/>
+  <path d="m105 98 16 4" stroke="#efcd8a" stroke-width="6" stroke-dasharray="2 1"/>
+  <use xlink:href="#mountains" x="23" y="42"/><use xlink:href="#mountains" x="49" y="23"/>
+  <use xlink:href="#mountains" x="175" y="19"/><use xlink:href="#mountains" x="285" y="161"/>
+  <use xlink:href="#forest" x="64" y="57"/><use xlink:href="#forest" x="76" y="64"/>
+  <use xlink:href="#forest" x="15" y="83"/><use xlink:href="#forest" x="32" y="71"/>
+  <use xlink:href="#forest" x="141" y="42"/><use xlink:href="#forest" x="206" y="34"/>
+  <use xlink:href="#forest" x="230" y="26"/><use xlink:href="#forest" x="39" y="145"/>
+  <use xlink:href="#forest" x="216" y="142"/><use xlink:href="#forest" x="245" y="152"/>
+  <use xlink:href="#forest" x="298" y="112"/><use xlink:href="#forest" x="269" y="127"/>
+  <g transform="translate(294 19)">
+    <circle r="11" fill="#f7e1ae" stroke="#916f48"/><path d="M-5 7 0-9 5 7 0 4Z" fill="#914132"/>
+  </g>
+</svg>

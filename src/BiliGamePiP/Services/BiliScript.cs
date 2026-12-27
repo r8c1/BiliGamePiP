@@ -62,25 +62,34 @@ public static class BiliScript
             if (!el) {
                 el = document.createElement('div');
                 el.id = 'biligamepip-osd';
+                el.lang = 'zh-Hans';
+                el.setAttribute('role', 'status');
                 Object.assign(el.style, {
                     position: 'fixed',
-                    top: '14px',
+                    top: '12px',
                     left: '50%',
                     transform: 'translateX(-50%)',
                     zIndex: '2147483647',
                     pointerEvents: 'none',
-                    padding: '6px 14px',
-                    borderRadius: '999px',
-                    background: 'rgba(18, 18, 24, 0.86)',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(20, 20, 22, 0.94)',
                     color: '#ffffff',
                     fontSize: '13px',
-                    fontWeight: '600',
+                    fontWeight: '500',
                     fontFamily: '"Microsoft YaHei UI", "Segoe UI", sans-serif',
-                    letterSpacing: '0.3px',
+                    letterSpacing: '0',
                     boxShadow: '0 4px 16px rgba(0, 0, 0, 0.45)',
-                    border: '1px solid rgba(251, 114, 153, 0.6)',
-                    whiteSpace: 'nowrap',
-                    transition: 'opacity 0.22s ease'
+                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    boxSizing: 'border-box',
+                    width: 'max-content',
+                    maxWidth: 'calc(100vw - 24px)',
+                    textAlign: 'center',
+                    overflowWrap: 'anywhere',
+                    lineBreak: 'strict',
+                    lineHeight: '1.5',
+                    fontVariantNumeric: 'tabular-nums',
+                    transition: 'opacity 160ms cubic-bezier(0.22, 1, 0.36, 1)'
                 });
                 document.documentElement.appendChild(el);
             }
@@ -101,10 +110,10 @@ public static class BiliScript
             if (bp && typeof bp.isPaused === 'function') {
                 if (bp.isPaused()) {
                     bp.play();
-                    __bgpShowOsd('▶ 继续播放');
+                    __bgpShowOsd('继续播放');
                 } else {
                     bp.pause();
-                    __bgpShowOsd('⏸ 已暂停');
+                    __bgpShowOsd('已暂停');
                 }
                 return;
             }
@@ -114,10 +123,10 @@ public static class BiliScript
                 if (v.paused) {
                     const p = v.play();
                     if (p && typeof p.catch === 'function') p.catch(() => {});
-                    __bgpShowOsd('▶ 继续播放');
+                    __bgpShowOsd('继续播放');
                 } else {
                     v.pause();
-                    __bgpShowOsd('⏸ 已暂停');
+                    __bgpShowOsd('已暂停');
                 }
                 return;
             }
@@ -125,7 +134,7 @@ public static class BiliScript
             const playBtn = document.querySelector('.bpx-player-ctrl-play');
             if (playBtn) {
                 playBtn.click();
-                __bgpShowOsd('⏯ 切换播放状态');
+                __bgpShowOsd('已切换播放状态');
                 return;
             }
 
@@ -146,8 +155,8 @@ public static class BiliScript
                 if (target < 0) target = 0;
                 if (isFinite(dur) && dur > 0 && target > dur) target = Math.max(0, dur - 0.1);
                 bp.seek(target);
-                const prefix = delta >= 0 ? `⏩ +${delta}秒` : `⏪ ${delta}秒`;
-                __bgpShowOsd(`${prefix}  ${__bgpFormatTime(target)}`);
+                const prefix = delta >= 0 ? `+${delta} 秒` : `${delta} 秒`;
+                __bgpShowOsd(`${prefix} · ${__bgpFormatTime(target)}`);
                 return;
             }
 
@@ -162,8 +171,8 @@ public static class BiliScript
             if (target < 0) target = 0;
             if (isFinite(dur) && dur > 0 && target > dur) target = Math.max(0, dur - 0.1);
             v.currentTime = target;
-            const prefix = delta >= 0 ? `⏩ +${delta}秒` : `⏪ ${delta}秒`;
-            __bgpShowOsd(`${prefix}  ${__bgpFormatTime(target)}`);
+            const prefix = delta >= 0 ? `+${delta} 秒` : `${delta} 秒`;
+            __bgpShowOsd(`${prefix} · ${__bgpFormatTime(target)}`);
         })();
         """;
 

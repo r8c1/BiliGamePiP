@@ -32,63 +32,55 @@ public sealed class SettingsForm : Form
         _working = current.Clone();
         _onManualCheckUpdate = onManualCheckUpdate;
 
-        Text = "偏好设置 - BiliGamePiP";
+        SuspendLayout();
+        Text = "BiliGamePiP 设置";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
+        AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScroll = true;
+        AutoScrollMargin = new Size(16, 16);
         BackColor = TechTheme.BgWindow;
         ForeColor = TechTheme.TextPrimary;
         Font = new Font("Microsoft YaHei UI", 9.5f);
-        ClientSize = new Size(512, 526);
+        ClientSize = new Size(536, 592);
 
-        // 顶部标题与版本更新行
-        var lblTitle = new Label
+        var title = new Label
         {
-            Text = "偏好设置",
-            Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold),
-            ForeColor = TechTheme.TextPrimary,
-            AutoSize = true,
-            Location = new Point(22, 16)
+            Text = "设置",
+            Font = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold),
+            Bounds = new Rectangle(24, 16, 300, 32),
+            TextAlign = ContentAlignment.MiddleLeft
         };
-
         _lblUpdateHint = new Label
         {
             Text = $"当前版本 {UpdateService.CurrentVersionText}",
-            Font = new Font("Microsoft YaHei UI", 8.5f),
             ForeColor = TechTheme.TextSecondary,
-            AutoSize = true,
-            Location = new Point(24, 46)
+            Bounds = new Rectangle(24, 48, 352, 24),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true
         };
-
         _btnCheckUpdate = new TechButton
         {
-            Text = "↻ 检查更新",
-            Variant = TechButtonVariant.CyanAccent,
-            Size = new Size(104, 30),
-            Location = new Point(386, 22),
-            CornerRadius = 15
+            Text = "检查更新",
+            Glyph = LineIcon.Reload,
+            Bounds = new Rectangle(396, 28, 116, 32)
         };
         _btnCheckUpdate.Click += async (_, _) => await RunUpdateCheckAsync();
 
-        // Card 1: 全局快捷键
-        var hotkeyCard = new TechCardPanel
+        var hotkeyCard = new TechCardPanel { Bounds = new Rectangle(24, 88, 488, 256) };
+        hotkeyCard.Controls.Add(SectionTitle("全局快捷键"));
+        hotkeyCard.Controls.Add(new Label
         {
-            Location = new Point(22, 74),
-            Size = new Size(468, 224),
-            Padding = new Padding(16, 12, 16, 12)
-        };
-
-        var lblHotkeysTitle = new Label
-        {
-            Text = "全局快捷键（点击右侧按键框后直接按键盘录制）",
-            Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold),
-            ForeColor = TechTheme.AccentPink,
-            AutoSize = true,
-            Location = new Point(16, 12)
-        };
-        hotkeyCard.Controls.Add(lblHotkeysTitle);
+            Text = "选择按键框，再按下新组合键",
+            Bounds = new Rectangle(200, 12, 272, 24),
+            TextAlign = ContentAlignment.MiddleRight,
+            ForeColor = TechTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Font = new Font("Microsoft YaHei UI", 9f)
+        });
 
         _txtSeekBack = CreateHotkeyBox(() => _working.SeekBackward, v => _working.SeekBackward = v);
         _txtPlayPause = CreateHotkeyBox(() => _working.PlayPause, v => _working.PlayPause = v);
@@ -96,187 +88,127 @@ public sealed class SettingsForm : Form
         _txtClickThrough = CreateHotkeyBox(() => _working.ToggleClickThrough, v => _working.ToggleClickThrough = v);
         _txtMiniMode = CreateHotkeyBox(() => _working.ToggleMiniMode, v => _working.ToggleMiniMode = v);
 
-        AddHotkeyRow(hotkeyCard, 0, "后退（快退）", _txtSeekBack);
-        AddHotkeyRow(hotkeyCard, 1, "暂停 / 播放", _txtPlayPause);
+        AddHotkeyRow(hotkeyCard, 0, "后退", _txtSeekBack);
+        AddHotkeyRow(hotkeyCard, 1, "播放或暂停", _txtPlayPause);
         AddHotkeyRow(hotkeyCard, 2, "快进", _txtSeekForward);
-        AddHotkeyRow(hotkeyCard, 3, "鼠标穿透锁定 / 解锁", _txtClickThrough);
-        AddHotkeyRow(hotkeyCard, 4, "切换普通选片 / 置顶小窗", _txtMiniMode);
+        AddHotkeyRow(hotkeyCard, 3, "切换鼠标穿透", _txtClickThrough);
+        AddHotkeyRow(hotkeyCard, 4, "切换选片和置顶小窗", _txtMiniMode);
 
-        // Card 2: 播放与小窗体验
-        var playCard = new TechCardPanel
-        {
-            Location = new Point(22, 310),
-            Size = new Size(468, 114),
-            Padding = new Padding(16, 12, 16, 12)
-        };
-
-        var lblPlayTitle = new Label
-        {
-            Text = "播放与小窗体验",
-            Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold),
-            ForeColor = TechTheme.AccentCyan,
-            AutoSize = true,
-            Location = new Point(16, 12)
-        };
-        playCard.Controls.Add(lblPlayTitle);
-
-        // 快进步长步进器
-        var lblSeek = new Label
-        {
-            Text = "每次快进 / 后退步长",
-            ForeColor = TechTheme.TextPrimary,
-            AutoSize = true,
-            Location = new Point(16, 44)
-        };
-
+        var playCard = new TechCardPanel { Bounds = new Rectangle(24, 360, 488, 128) };
+        playCard.Controls.Add(SectionTitle("播放与小窗"));
         var btnMinus = new TechButton
         {
-            Text = "−",
-            Size = new Size(30, 26),
-            Location = new Point(308, 39),
-            CornerRadius = 7
+            Glyph = LineIcon.Minus, AccessibleName = "减少 1 秒",
+            Bounds = new Rectangle(328, 44, 32, 32)
         };
         _lblSeekValue = new Label
         {
-            Text = $"{_working.SeekSeconds} 秒",
-            ForeColor = TechTheme.TextPrimary,
-            Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(342, 39),
-            Size = new Size(74, 26)
+            BackColor = Color.Transparent,
+            Bounds = new Rectangle(360, 44, 80, 32)
         };
         var btnPlus = new TechButton
         {
-            Text = "+",
-            Size = new Size(30, 26),
-            Location = new Point(420, 39),
-            CornerRadius = 7
+            Glyph = LineIcon.Plus, AccessibleName = "增加 1 秒",
+            Bounds = new Rectangle(440, 44, 32, 32)
         };
-        btnMinus.Click += (_, _) =>
+        void SetSeek(int seconds)
         {
-            _working.SeekSeconds = Math.Clamp(_working.SeekSeconds - 1, 1, 60);
+            _working.SeekSeconds = Math.Clamp(seconds, 1, 60);
             _lblSeekValue.Text = $"{_working.SeekSeconds} 秒";
-        };
-        btnPlus.Click += (_, _) =>
-        {
-            _working.SeekSeconds = Math.Clamp(_working.SeekSeconds + 1, 1, 60);
-            _lblSeekValue.Text = $"{_working.SeekSeconds} 秒";
-        };
-
-        playCard.Controls.Add(lblSeek);
-        playCard.Controls.Add(btnMinus);
-        playCard.Controls.Add(_lblSeekValue);
-        playCard.Controls.Add(btnPlus);
-
-        // 小窗透明度滑块
-        var lblOpacity = new Label
-        {
-            Text = "小窗不透明度",
-            ForeColor = TechTheme.TextPrimary,
-            AutoSize = true,
-            Location = new Point(16, 80)
-        };
-
+        }
+        btnMinus.Click += (_, _) => SetSeek(_working.SeekSeconds - 1);
+        btnPlus.Click += (_, _) => SetSeek(_working.SeekSeconds + 1);
         _sliderOpacity = new TechSlider
         {
+            AccessibleName = "小窗不透明度",
             Minimum = 40,
             Maximum = 100,
-            Value = Math.Clamp((int)Math.Round(_working.MiniOpacity * 100), 40, 100),
-            Location = new Point(220, 74),
-            Size = new Size(178, 28)
+            BackColor = TechTheme.BgSurface,
+            Bounds = new Rectangle(240, 84, 180, 32)
         };
         _lblOpacityValue = new Label
         {
-            Text = $"{_sliderOpacity.Value}%",
-            ForeColor = TechTheme.AccentCyan,
-            Font = new Font("Consolas", 9.5f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleRight,
-            Location = new Point(402, 77),
-            Size = new Size(48, 22)
+            BackColor = Color.Transparent,
+            Bounds = new Rectangle(420, 84, 52, 32)
         };
         _sliderOpacity.ValueChanged += (_, _) =>
         {
             _working.MiniOpacity = _sliderOpacity.Value / 100.0;
             _lblOpacityValue.Text = $"{_sliderOpacity.Value}%";
         };
+        playCard.Controls.AddRange([
+            RowLabel("每次快进或后退", 44), btnMinus, _lblSeekValue, btnPlus,
+            RowLabel("小窗不透明度", 84), _sliderOpacity, _lblOpacityValue
+        ]);
 
-        playCard.Controls.Add(lblOpacity);
-        playCard.Controls.Add(_sliderOpacity);
-        playCard.Controls.Add(_lblOpacityValue);
-
-        // 底部提示与操作按钮
         var tipLabel = new Label
         {
-            Text = "提示：按 Backspace 可清空热键；使用小键盘数字键请保持 NumLock 开启。",
+            Text = "按 Backspace 清除快捷键。使用小键盘时，请开启 Num Lock。",
             ForeColor = TechTheme.TextSecondary,
-            Font = new Font("Microsoft YaHei UI", 8.3f),
-            AutoSize = true,
-            Location = new Point(24, 434)
+            Font = new Font("Microsoft YaHei UI", 9f),
+            Bounds = new Rectangle(24, 496, 488, 24),
+            TextAlign = ContentAlignment.MiddleLeft
         };
-
         var btnReset = new TechButton
         {
             Text = "恢复默认",
-            Variant = TechButtonVariant.Ghost,
-            Size = new Size(92, 36),
-            Location = new Point(22, 468)
+            Variant = TechButtonVariant.Quiet,
+            Bounds = new Rectangle(24, 532, 88, 36)
         };
         btnReset.Click += (_, _) =>
         {
-            var def = new AppSettings();
-            _working.SeekBackward = def.SeekBackward;
-            _working.PlayPause = def.PlayPause;
-            _working.SeekForward = def.SeekForward;
-            _working.ToggleClickThrough = def.ToggleClickThrough;
-            _working.ToggleMiniMode = def.ToggleMiniMode;
-            _working.SeekSeconds = def.SeekSeconds;
-            _working.MiniOpacity = def.MiniOpacity;
+            var defaults = new AppSettings();
+            _working.SeekBackward = defaults.SeekBackward;
+            _working.PlayPause = defaults.PlayPause;
+            _working.SeekForward = defaults.SeekForward;
+            _working.ToggleClickThrough = defaults.ToggleClickThrough;
+            _working.ToggleMiniMode = defaults.ToggleMiniMode;
+            _working.SeekSeconds = defaults.SeekSeconds;
+            _working.MiniOpacity = defaults.MiniOpacity;
             RefreshFields();
         };
-
         var btnCancel = new TechButton
         {
             Text = "取消",
-            Variant = TechButtonVariant.Ghost,
-            Size = new Size(88, 36),
-            Location = new Point(276, 468)
+            Bounds = new Rectangle(304, 532, 88, 36),
+            DialogResult = DialogResult.Cancel
         };
-        btnCancel.Click += (_, _) =>
-        {
-            DialogResult = DialogResult.Cancel;
-            Close();
-        };
-
         var btnSave = new TechButton
         {
             Text = "保存并应用",
-            Variant = TechButtonVariant.PrimaryGradient,
-            Size = new Size(116, 36),
-            Location = new Point(374, 468)
+            Variant = TechButtonVariant.Primary,
+            Bounds = new Rectangle(400, 532, 112, 36),
+            DialogResult = DialogResult.OK
         };
-        btnSave.Click += (_, _) =>
-        {
-            DialogResult = DialogResult.OK;
-            Close();
-        };
-
-        Controls.Add(lblTitle);
-        Controls.Add(_lblUpdateHint);
-        Controls.Add(_btnCheckUpdate);
-        Controls.Add(hotkeyCard);
-        Controls.Add(playCard);
-        Controls.Add(tipLabel);
-        Controls.Add(btnReset);
-        Controls.Add(btnCancel);
-        Controls.Add(btnSave);
+        Controls.AddRange([title, _lblUpdateHint, _btnCheckUpdate, hotkeyCard, playCard,
+            tipLabel, btnReset, btnCancel, btnSave]);
 
         Shown += (_, _) => ActiveControl = null;
         MouseDown += (_, _) => ActiveControl = null;
         hotkeyCard.MouseDown += (_, _) => ActiveControl = null;
         playCard.MouseDown += (_, _) => ActiveControl = null;
-
         RefreshFields();
+        ResumeLayout(true);
     }
+
+    private static Label SectionTitle(string text) => new()
+    {
+        Text = text,
+        BackColor = Color.Transparent,
+        Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold),
+        Bounds = new Rectangle(16, 12, 176, 24),
+        TextAlign = ContentAlignment.MiddleLeft
+    };
+
+    private static Label RowLabel(string text, int y) => new()
+    {
+        Text = text,
+        BackColor = Color.Transparent,
+        Bounds = new Rectangle(16, y, 212, 32),
+        TextAlign = ContentAlignment.MiddleLeft
+    };
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -289,37 +221,20 @@ public sealed class SettingsForm : Form
         // 先释放按钮焦点再禁用，防止 WinForms 自动把焦点顺延到第一个快捷键输入框
         ActiveControl = null;
         _btnCheckUpdate.Enabled = false;
-        _lblUpdateHint.ForeColor = TechTheme.AccentCyan;
-        _lblUpdateHint.Text = "正在检查 GitHub 最新版本...";
-
+        _lblUpdateHint.ForeColor = TechTheme.TextSecondary;
+        _lblUpdateHint.Text = "正在检查更新…";
         try
         {
-            if (_onManualCheckUpdate is not null)
-            {
-                bool found = await _onManualCheckUpdate();
-                _lblUpdateHint.ForeColor = found ? TechTheme.AccentPink : Color.FromArgb(74, 222, 128);
-                _lblUpdateHint.Text = found
-                    ? "已检测到新版本，请在更新窗口中升级。"
-                    : $"✓ 已是最新版本 ({UpdateService.CurrentVersionText})";
-            }
-            else
-            {
-                var info = await UpdateService.CheckForUpdateAsync();
-                if (info is null)
-                {
-                    _lblUpdateHint.ForeColor = Color.FromArgb(74, 222, 128);
-                    _lblUpdateHint.Text = $"✓ 已是最新版本 ({UpdateService.CurrentVersionText})";
-                }
-                else
-                {
-                    _lblUpdateHint.ForeColor = TechTheme.AccentPink;
-                    _lblUpdateHint.Text = $"发现新版本 {info.TagName}";
-                }
-            }
+            bool found = _onManualCheckUpdate is not null
+                ? await _onManualCheckUpdate()
+                : await UpdateService.CheckForUpdateAsync() is not null;
+            if (IsDisposed) return;
+            _lblUpdateHint.ForeColor = found ? TechTheme.AccentPink : TechTheme.TextSecondary;
+            _lblUpdateHint.Text = found ? "有新版本可用" : $"未发现更新 · {UpdateService.CurrentVersionText}";
         }
         finally
         {
-            _btnCheckUpdate.Enabled = true;
+            if (!IsDisposed) _btnCheckUpdate.Enabled = true;
         }
     }
 
@@ -337,41 +252,29 @@ public sealed class SettingsForm : Form
 
     private static void AddHotkeyRow(Control card, int index, string labelText, TextBox box)
     {
-        int y = 40 + index * 35;
-        var label = new Label
-        {
-            Text = labelText,
-            ForeColor = TechTheme.TextPrimary,
-            AutoSize = true,
-            Location = new Point(16, y + 4)
-        };
-
+        int y = 48 + index * 40;
         var wrap = new TechCardPanel
         {
-            Location = new Point(268, y),
-            Size = new Size(182, 28),
+            Bounds = new Rectangle(240, y, 232, 32),
             CornerRadius = 8,
-            CardBackColor = TechTheme.BgInput,
-            CardBorderColor = TechTheme.BorderSubtle
+            CardBackColor = TechTheme.BgSurfaceHover,
+            CardBorderColor = TechTheme.BorderBright,
+            Cursor = Cursors.Hand
         };
-        box.Bounds = new Rectangle(8, 4, 166, 20);
-        box.Enter += (_, _) =>
+        box.AccessibleName = labelText;
+        box.Bounds = new Rectangle(8, (32 - box.PreferredHeight) / 2, 216, box.PreferredHeight);
+        wrap.Click += (_, _) => box.Focus();
+        void SetRecording(bool recording)
         {
-            wrap.CardBorderColor = TechTheme.AccentPink;
-            wrap.CardBackColor = Color.FromArgb(38, 24, 42);
-            box.BackColor = Color.FromArgb(38, 24, 42);
+            wrap.CardBorderColor = recording ? TechTheme.AccentPink : TechTheme.BorderBright;
+            wrap.CardBackColor = recording ? TechTheme.BgInput : TechTheme.BgSurfaceHover;
+            box.BackColor = wrap.CardBackColor;
             wrap.Invalidate();
-        };
-        box.Leave += (_, _) =>
-        {
-            wrap.CardBorderColor = TechTheme.BorderSubtle;
-            wrap.CardBackColor = TechTheme.BgInput;
-            box.BackColor = TechTheme.BgInput;
-            wrap.Invalidate();
-        };
+        }
+        box.Enter += (_, _) => SetRecording(true);
+        box.Leave += (_, _) => SetRecording(false);
         wrap.Controls.Add(box);
-
-        card.Controls.Add(label);
+        card.Controls.Add(RowLabel(labelText, y));
         card.Controls.Add(wrap);
     }
 
@@ -380,24 +283,24 @@ public sealed class SettingsForm : Form
         var box = new TextBox
         {
             ReadOnly = true,
-            TabStop = false,
+            TabStop = true,
             BorderStyle = BorderStyle.None,
             TextAlign = HorizontalAlignment.Center,
-            BackColor = TechTheme.BgInput,
-            ForeColor = Color.FromArgb(255, 208, 223),
-            Font = new Font("Consolas", 9.5f, FontStyle.Bold),
+            BackColor = TechTheme.BgSurfaceHover,
+            ForeColor = TechTheme.TextPrimary,
+            Font = new Font("Microsoft YaHei UI", 9.5f),
             Cursor = Cursors.Hand
         };
 
         box.Enter += (_, _) =>
         {
-            box.ForeColor = Color.White;
-            box.Text = "请按下新快捷键...";
+            box.ForeColor = TechTheme.AccentPink;
+            box.Text = "请按键…";
         };
 
         box.Leave += (_, _) =>
         {
-            box.ForeColor = Color.FromArgb(255, 208, 223);
+            box.ForeColor = TechTheme.TextPrimary;
             box.Text = getter().ToDisplayString();
         };
 

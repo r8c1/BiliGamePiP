@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -26,7 +25,9 @@ public sealed class MainForm : Form
     private readonly TechAddressBar _addressBar;
     private readonly TechButton _btnUpdate;
     private readonly Panel _miniDragBar;
-    private readonly Label _miniHintLabel;
+    private readonly MiniShortcutStrip _miniHints;
+    private readonly ToolTip _tips = new();
+    private readonly ToolStripMenuItem _trayPlayItem;
     private readonly WebView2 _webView;
     private readonly NotifyIcon _trayIcon;
     private readonly ToolStripMenuItem _trayToggleMiniItem;
@@ -42,14 +43,16 @@ public sealed class MainForm : Form
     {
         _settings = SettingsStore.Load();
 
-        Text = $"BiliGamePiP {UpdateService.CurrentVersionText} — B站游戏置顶小窗";
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Text = $"BiliGamePiP {UpdateService.CurrentVersionText} · B 站置顶小窗";
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1240, 790);
         MinimumSize = new Size(280, 170);
         BackColor = TechTheme.BgWindow;
         ForeColor = TechTheme.TextPrimary;
         Font = new Font("Microsoft YaHei UI", 9.5f);
-        AutoScaleMode = AutoScaleMode.Dpi;
 
         TryLoadAppIcon();
 
@@ -60,239 +63,156 @@ public sealed class MainForm : Form
             DefaultBackgroundColor = TechTheme.BgWindow
         };
 
-        // 1. 极简暗夜科技感顶部工具栏
         _normalToolbar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 50,
-            BackColor = TechTheme.BgWindow,
-            Padding = new Padding(10, 9, 10, 9)
+            Height = 56,
+            BackColor = TechTheme.BgWindow
         };
         _normalToolbar.Paint += (_, e) =>
         {
-            using var pen = new Pen(TechTheme.BorderSubtle, 1f);
-            e.Graphics.DrawLine(pen, 0, _normalToolbar.Height - 1, _normalToolbar.Width, _normalToolbar.Height - 1);
+            using var pen = new Pen(TechTheme.BorderSubtle);
+            int y = _normalToolbar.Height - 1;
+            e.Graphics.DrawLine(pen, 0, y, _normalToolbar.Width, y);
         };
 
-        var leftBar = new FlowLayoutPanel
+        TechButton Tool(LineIcon icon, string name, bool primary = false)
         {
-            Dock = DockStyle.Left,
-            AutoSize = true,
-            WrapContents = false,
-            Margin = Padding.Empty
-        };
+            var button = new TechButton
+            {
+                Glyph = icon,
+                AccessibleName = name,
+                Variant = primary ? TechButtonVariant.Primary : TechButtonVariant.Quiet,
+                ForeColor = TechTheme.TextSecondary,
+                Size = new Size(32, 32)
+            };
+            _tips.SetToolTip(button, name);
+            return button;
+        }
 
-        var btnBack = new TechButton
-        {
-            Text = "‹",
-            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
-            Size = new Size(34, 32),
-            CornerRadius = 9,
-            Margin = new Padding(0, 0, 6, 0)
-        };
+        var btnBack = Tool(LineIcon.Back, "后退");
         btnBack.Click += (_, _) =>
         {
-            var core = _webView.CoreWebView2;
-            if (_webViewReady && core is not null && core.CanGoBack)
-            {
+            if (_webViewReady && _webView.CoreWebView2 is { CanGoBack: true } core)
                 core.GoBack();
-            }
         };
-
-        var btnRefresh = new TechButton
-        {
-            Text = "↻",
-            Font = new Font("Segoe UI Symbol", 10.5f),
-            Size = new Size(34, 32),
-            CornerRadius = 9,
-            Margin = new Padding(0, 0, 6, 0)
-        };
+        var btnRefresh = Tool(LineIcon.Reload, "刷新");
         btnRefresh.Click += (_, _) =>
         {
-            var core = _webView.CoreWebView2;
-            if (_webViewReady && core is not null)
-            {
-                core.Reload();
-            }
+            if (_webViewReady) _webView.CoreWebView2?.Reload();
         };
-
-        var btnHome = new TechButton
-        {
-            Text = "首页",
-            Size = new Size(56, 32),
-            CornerRadius = 9,
-            Margin = new Padding(0, 0, 8, 0)
-        };
+        var btnHome = Tool(LineIcon.Home, "B 站首页");
         btnHome.Click += (_, _) => NavigateToInput("https://www.bilibili.com");
 
-        leftBar.Controls.Add(btnBack);
-        leftBar.Controls.Add(btnRefresh);
-        leftBar.Controls.Add(btnHome);
-
-        var rightBar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            WrapContents = false,
-            Margin = Padding.Empty
-        };
-
-        _btnUpdate = new TechButton
-        {
-            Text = "↑ 有新版本",
-            Variant = TechButtonVariant.CyanAccent,
-            Size = new Size(98, 32),
-            CornerRadius = 16,
-            Margin = new Padding(8, 0, 0, 0),
-            Visible = false
-        };
+        _addressBar = new TechAddressBar { PlaceholderText = "输入 B 站链接或 BV 号" };
+        _addressBar.Submitted += (_, input) => NavigateToInput(input);
+        _btnUpdate = Tool(LineIcon.Update, "查看更新");
+        _btnUpdate.Visible = false;
         _btnUpdate.Click += (_, _) =>
         {
-            if (_availableUpdate is not null)
-            {
-                ShowUpdateDialog(_availableUpdate);
-            }
+            if (_availableUpdate is not null) ShowUpdateDialog(_availableUpdate);
         };
 
-        var btnMini = new TechButton
-        {
-            Text = "📌 小窗置顶",
-            Variant = TechButtonVariant.PrimaryGradient,
-            Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
-            Size = new Size(106, 32),
-            CornerRadius = 16,
-            Margin = new Padding(8, 0, 0, 0)
-        };
+        var btnMini = Tool(LineIcon.Mini, "小窗置顶", primary: true);
         btnMini.Click += (_, _) => SetMiniMode(true);
-
-        var btnSettings = new TechButton
-        {
-            Text = "⚙ 设置",
-            Size = new Size(76, 32),
-            CornerRadius = 16,
-            Margin = new Padding(8, 0, 0, 0)
-        };
+        var btnSettings = Tool(LineIcon.Settings, "设置");
         btnSettings.Click += (_, _) => OpenSettingsDialog();
 
-        rightBar.Controls.Add(_btnUpdate);
-        rightBar.Controls.Add(btnMini);
-        rightBar.Controls.Add(btnSettings);
+        _normalToolbar.Controls.AddRange([btnBack, btnRefresh, btnHome, _addressBar, _btnUpdate, btnMini, btnSettings]);
 
-        var urlContainer = new Panel
+        // Give the address its own row when the window is too narrow for a useful input.
+        void LayoutToolbar()
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(4, 0, 4, 0)
-        };
-        _addressBar = new TechAddressBar
-        {
-            Dock = DockStyle.Fill,
-            PlaceholderText = "输入 B 站链接或 BV 号，回车直达..."
-        };
-        _addressBar.Submitted += (_, input) => NavigateToInput(input);
-        urlContainer.Controls.Add(_addressBar);
+            int Dp(int value) => _normalToolbar.LogicalToDeviceUnits(value);
+            int width = _normalToolbar.ClientSize.Width;
+            bool compact = width < Dp(600);
+            bool stacked = width < Dp(400);
+            int inset = Dp(compact ? 8 : 12);
+            int size = Dp(32);
+            int gap = Dp(compact ? 4 : 8);
+            _normalToolbar.Height = inset * 2 + size + (stacked ? size + gap : 0);
+            int x = inset;
+            foreach (var button in new[] { btnBack, btnRefresh, btnHome })
+            {
+                button.SetBounds(x, inset, size, size);
+                x += size + Dp(4);
+            }
+            int right = width - inset;
+            void PlaceRight(TechButton button, string label, int fullWidth)
+            {
+                int w = compact ? size : Dp(fullWidth);
+                button.Text = compact ? string.Empty : label;
+                button.SetBounds(right - w, inset, w, size);
+                right -= w + gap;
+            }
+            PlaceRight(btnSettings, "设置", 72);
+            PlaceRight(btnMini, "小窗置顶", 108);
+            if (_availableUpdate is not null) PlaceRight(_btnUpdate, _availableUpdate.TagName, 100);
 
-        _normalToolbar.Controls.Add(urlContainer);
-        _normalToolbar.Controls.Add(leftBar);
-        _normalToolbar.Controls.Add(rightBar);
+            int start = stacked ? inset : x + Dp(4);
+            int end = stacked ? width - inset : right;
+            _addressBar.SetBounds(start, stacked ? inset + size + gap : inset, Math.Max(1, end - start), size);
+        }
+        _normalToolbar.Resize += (_, _) => LayoutToolbar();
+        _normalToolbar.DpiChangedAfterParent += (_, _) => LayoutToolbar();
+        _btnUpdate.VisibleChanged += (_, _) => LayoutToolbar();
+        LayoutToolbar();
 
-        // 2. 小窗置顶模式顶部极简科技感拖拽条（开启鼠标穿透时自动隐藏）
         _miniDragBar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 30,
-            BackColor = Color.FromArgb(16, 18, 28),
+            Height = 32,
+            BackColor = TechTheme.BgWindow,
             Visible = false,
-            Cursor = Cursors.SizeAll,
-            Padding = new Padding(0, 2, 0, 0)
-        };
-        _miniDragBar.Paint += (_, e) =>
-        {
-            if (_miniDragBar.Width <= 0) return;
-            var lineRect = new Rectangle(0, 0, _miniDragBar.Width, 2);
-            using var brush = new LinearGradientBrush(lineRect, TechTheme.AccentPink, TechTheme.AccentCyan, 0f);
-            e.Graphics.FillRectangle(brush, lineRect);
-        };
-        _miniDragBar.MouseDown += OnMiniBarMouseDown;
-
-        _miniHintLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            ForeColor = TechTheme.TextSecondary,
-            Font = new Font("Consolas", 8.2f),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(10, 0, 0, 0),
             Cursor = Cursors.SizeAll
         };
-        _miniHintLabel.MouseDown += OnMiniBarMouseDown;
+        _miniDragBar.MouseDown += OnMiniBarMouseDown;
+        _miniHints = new MiniShortcutStrip();
+        _miniHints.MouseDown += OnMiniBarMouseDown;
 
         var miniButtons = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
             AutoSize = true,
             WrapContents = false,
-            Padding = new Padding(0, 3, 4, 3)
+            Padding = new Padding(0, 4, 4, 4)
         };
-
-        var btnLock = new TechButton
-        {
-            Text = "🔒 穿透",
-            Variant = TechButtonVariant.CyanAccent,
-            Font = new Font("Microsoft YaHei UI", 8f),
-            Size = new Size(60, 22),
-            CornerRadius = 6,
-            Margin = new Padding(4, 0, 0, 0)
-        };
+        var btnLock = Tool(LineIcon.Lock, "开启鼠标穿透");
+        btnLock.Text = "穿透";
         btnLock.Click += (_, _) => SetClickThrough(true);
-
-        var btnExitMini = new TechButton
-        {
-            Text = "⛶ 选片",
-            Variant = TechButtonVariant.PrimaryGradient,
-            Font = new Font("Microsoft YaHei UI", 8f),
-            Size = new Size(58, 22),
-            CornerRadius = 6,
-            Margin = new Padding(4, 0, 0, 0)
-        };
+        var btnExitMini = Tool(LineIcon.Restore, "返回选片");
+        btnExitMini.Text = "选片";
         btnExitMini.Click += (_, _) => SetMiniMode(false);
-
-        var btnHideToTray = new TechButton
-        {
-            Text = "—",
-            Font = new Font("Microsoft YaHei UI", 8f),
-            Size = new Size(26, 22),
-            CornerRadius = 6,
-            Margin = new Padding(4, 0, 0, 0)
-        };
+        var btnHideToTray = Tool(LineIcon.Minus, "隐藏到托盘");
         btnHideToTray.Click += (_, _) => Hide();
-
-        miniButtons.Controls.Add(btnLock);
-        miniButtons.Controls.Add(btnExitMini);
-        miniButtons.Controls.Add(btnHideToTray);
-
-        _miniDragBar.Controls.Add(_miniHintLabel);
+        foreach (var button in new[] { btnLock, btnExitMini, btnHideToTray })
+        {
+            button.Size = new Size(button == btnHideToTray ? 28 : 64, 24);
+            button.CornerRadius = 4;
+            miniButtons.Controls.Add(button);
+        }
+        _miniDragBar.Controls.Add(_miniHints);
         _miniDragBar.Controls.Add(miniButtons);
-
-        // 3. 组装主布局（Fill 在前，Top 在后）
         Controls.Add(_webView);
         Controls.Add(_miniDragBar);
         Controls.Add(_normalToolbar);
 
-        // 4. 暗黑风格系统托盘菜单
         var trayMenu = new ContextMenuStrip
         {
             Renderer = new DarkMenuRenderer(),
             ShowImageMargin = false,
             Font = new Font("Microsoft YaHei UI", 9f)
         };
-        trayMenu.Items.Add("显示并置前窗口", null, (_, _) => RestoreAndFocus());
+        trayMenu.Items.Add("显示窗口", null, (_, _) => RestoreAndFocus());
         _trayToggleMiniItem = new ToolStripMenuItem("进入置顶小窗", null, (_, _) => SetMiniMode(!_isMiniMode));
         trayMenu.Items.Add(_trayToggleMiniItem);
-        _trayToggleClickThroughItem = new ToolStripMenuItem("锁定鼠标穿透", null, (_, _) => SetClickThrough(!_isClickThrough));
+        _trayToggleClickThroughItem = new ToolStripMenuItem("开启鼠标穿透", null, (_, _) => SetClickThrough(!_isClickThrough));
         trayMenu.Items.Add(_trayToggleClickThroughItem);
         trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add("暂停 / 播放", null, (_, _) => _ = ExecuteScriptSafeAsync(BiliScript.GetTogglePlayPauseScript()));
-        trayMenu.Items.Add("偏好设置...", null, (_, _) => OpenSettingsDialog());
-        trayMenu.Items.Add("检查更新...", null, async (_, _) => await CheckUpdatesManuallyAsync());
+        _trayPlayItem = new ToolStripMenuItem("播放或暂停", null, (_, _) => _ = ExecuteScriptSafeAsync(BiliScript.GetTogglePlayPauseScript()));
+        trayMenu.Items.Add(_trayPlayItem);
+        trayMenu.Items.Add("设置…", null, (_, _) => OpenSettingsDialog());
+        trayMenu.Items.Add("检查更新…", null, async (_, _) => await CheckUpdatesManuallyAsync());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("退出 BiliGamePiP", null, (_, _) => Close());
 
@@ -306,6 +226,7 @@ public sealed class MainForm : Form
         _trayIcon.DoubleClick += (_, _) => RestoreAndFocus();
 
         UpdateMiniHintText();
+        ResumeLayout(true);
 
         Load += async (_, _) => await InitializeAsync();
         FormClosing += OnFormClosing;
@@ -425,9 +346,7 @@ public sealed class MainForm : Form
         var info = await UpdateService.CheckForUpdateAsync();
         if (info is null || IsDisposed) return;
 
-        _availableUpdate = info;
-        _btnUpdate.Text = $"↑ {info.TagName}";
-        _btnUpdate.Visible = true;
+        DisplayUpdate(info);
 
         bool skipped = string.Equals(_settings.SkippedUpdateVersion, info.TagName, StringComparison.OrdinalIgnoreCase);
         if (!skipped && !_isClickThrough && Visible)
@@ -442,18 +361,23 @@ public sealed class MainForm : Form
         if (info is null)
         {
             MessageBox.Show(
-                $"当前已是最新版本（{UpdateService.CurrentVersionText}）。",
+                $"未发现更新。当前版本为 {UpdateService.CurrentVersionText}。",
                 "检查更新 - BiliGamePiP",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
             return false;
         }
 
-        _availableUpdate = info;
-        _btnUpdate.Text = $"↑ {info.TagName}";
-        _btnUpdate.Visible = true;
+        DisplayUpdate(info);
         ShowUpdateDialog(info);
         return true;
+    }
+
+    private void DisplayUpdate(UpdateInfo info)
+    {
+        _availableUpdate = info;
+        _tips.SetToolTip(_btnUpdate, $"查看更新 {info.TagName}");
+        _btnUpdate.Visible = true;
     }
 
     private void ShowUpdateDialog(UpdateInfo info)
@@ -533,7 +457,7 @@ public sealed class MainForm : Form
             WindowState = FormWindowState.Normal;
             FormBorderStyle = FormBorderStyle.None;
             TopMost = true;
-            Padding = new Padding(3);
+            Padding = new Padding(4);
             BackColor = TechTheme.BorderBright;
 
             _normalToolbar.Visible = false;
@@ -545,7 +469,9 @@ public sealed class MainForm : Form
             _trayToggleMiniItem.Text = "退出置顶小窗";
             _ = ExecuteScriptSafeAsync(BiliScript.GetMiniModeScript(true));
             _ = ExecuteScriptSafeAsync(BiliScript.GetShowOsdScript(
-                $"📌 置顶小窗已开启 · {_settings.SeekBackward.ToDisplayString()}后退 / {_settings.PlayPause.ToDisplayString()}暂停 / {_settings.SeekForward.ToDisplayString()}快进"));
+                _settings.ToggleMiniMode.IsValid
+                    ? $"小窗已置顶，按 {_settings.ToggleMiniMode.ToDisplayString()} 返回选片"
+                    : "小窗已置顶"));
         }
         else
         {
@@ -591,11 +517,13 @@ public sealed class MainForm : Form
             _miniDragBar.Visible = false;
             Padding = Padding.Empty;
             Win32.SetClickThrough(Handle, true);
-            _trayToggleClickThroughItem.Text = "解锁鼠标穿透";
+            _trayToggleClickThroughItem.Text = "关闭鼠标穿透";
             if (showOsd)
             {
                 string keyName = _settings.ToggleClickThrough.ToDisplayString();
-                _ = ExecuteScriptSafeAsync(BiliScript.GetShowOsdScript($"🔒 已锁定鼠标穿透（按 {keyName} 解锁）"));
+                _ = ExecuteScriptSafeAsync(BiliScript.GetShowOsdScript(_settings.ToggleClickThrough.IsValid
+                    ? $"鼠标穿透已开启，按 {keyName} 关闭"
+                    : "鼠标穿透已开启，可在托盘菜单关闭"));
             }
         }
         else
@@ -604,12 +532,12 @@ public sealed class MainForm : Form
             if (_isMiniMode)
             {
                 _miniDragBar.Visible = true;
-                Padding = new Padding(3);
+                Padding = new Padding(4);
             }
-            _trayToggleClickThroughItem.Text = "锁定鼠标穿透";
+            _trayToggleClickThroughItem.Text = "开启鼠标穿透";
             if (showOsd)
             {
-                _ = ExecuteScriptSafeAsync(BiliScript.GetShowOsdScript("🔓 已解锁小窗，可拖动或调整大小"));
+                _ = ExecuteScriptSafeAsync(BiliScript.GetShowOsdScript("鼠标穿透已关闭，可拖动小窗"));
             }
         }
     }
@@ -699,9 +627,7 @@ public sealed class MainForm : Form
             {
                 var info = await UpdateService.CheckForUpdateAsync();
                 if (info is null) return false;
-                _availableUpdate = info;
-                _btnUpdate.Text = $"↑ {info.TagName}";
-                _btnUpdate.Visible = true;
+                DisplayUpdate(info);
                 ShowUpdateDialog(info);
                 return true;
             });
@@ -737,7 +663,7 @@ public sealed class MainForm : Form
             MessageBox.Show(
                 "以下快捷键已被其他软件占用，注册失败：\n" +
                 string.Join("\n", failures) +
-                "\n\n请点击「⚙ 设置」更换为其他按键。",
+                "\n\n请点击“设置”更换为其他按键。",
                 "快捷键冲突提示",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
@@ -746,11 +672,11 @@ public sealed class MainForm : Form
 
     private void UpdateMiniHintText()
     {
-        _miniHintLabel.Text =
-            $"{_settings.SeekBackward.ToDisplayString()}后退 · " +
-            $"{_settings.PlayPause.ToDisplayString()}暂停 · " +
-            $"{_settings.SeekForward.ToDisplayString()}快进 · " +
-            $"{_settings.ToggleClickThrough.ToDisplayString()}穿透";
+        _miniHints.SetShortcuts(_settings);
+        _tips.SetToolTip(_miniHints, _miniHints.AccessibleName);
+        _trayToggleMiniItem.ShortcutKeyDisplayString = _settings.ToggleMiniMode.ToDisplayString();
+        _trayToggleClickThroughItem.ShortcutKeyDisplayString = _settings.ToggleClickThrough.ToDisplayString();
+        _trayPlayItem.ShortcutKeyDisplayString = _settings.PlayPause.ToDisplayString();
     }
 
     private async Task ExecuteScriptSafeAsync(string script)
@@ -854,6 +780,7 @@ public sealed class MainForm : Form
             _hotkeyManager = null;
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
+            _tips.Dispose();
         }
         base.Dispose(disposing);
     }
