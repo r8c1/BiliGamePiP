@@ -30,6 +30,7 @@ let downloads = 0
 const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   if (req.url === '/latest.json') {
+    console.log('Manifest request after', downloads, 'downloads')
     res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify(manifest(downloads === 1 ? wrongVersion : valid, base)))
   } else if (req.url === '/' + setupName) {

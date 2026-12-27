@@ -27,7 +27,15 @@ pub struct Progress {
     total: Option<u64>,
 }
 
-fn installed() -> bool {
+pub fn installed() -> bool {
+    if !cfg!(debug_assertions)
+        && !matches!(
+            tauri::utils::platform::bundle_type(),
+            Some(tauri::utils::config::BundleType::Nsis)
+        )
+    {
+        return false;
+    }
     std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").is_file())
 }
 

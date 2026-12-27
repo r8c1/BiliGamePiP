@@ -5,9 +5,11 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $app = Join-Path $env:LOCALAPPDATA 'BiliGamePiP 2\biligamepip.exe'
 $prefs = Join-Path $env:LOCALAPPDATA 'io.github.r8c1.biligamepip\settings.json'
 $original = (Get-FileHash -LiteralPath $prefs).Hash
-$release = (Get-FileHash -LiteralPath 'src-tauri/target/release/biligamepip.exe').Hash
-if ((Get-FileHash -LiteralPath $app).Hash -ne $release) { throw 'Expected clean installed release' }
+# The NSIS payload includes Tauri's bundle marker. Compare it with a
+# direct installation of this same package, not the portable binary.
+$release = (Get-FileHash -LiteralPath $app).Hash
 Copy-Item -LiteralPath 'src-tauri/target/debug/biligamepip.exe' -Destination $app -Force
+if ((Get-FileHash -LiteralPath $app).Hash -eq $release) { throw 'Test client was not installed' }
 $client = Start-Process -FilePath $app -ArgumentList '--smoke-test --test-update' -PassThru
 if (!$client.WaitForExit(90000)) { throw 'Timed out waiting for the test client to start NSIS' }
 if ($client.ExitCode -ne 0) { throw "Update UI failed at step $($client.ExitCode)" }

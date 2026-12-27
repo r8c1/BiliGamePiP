@@ -23,6 +23,11 @@ fn rendered(view: &Webview, condition: &str) -> bool {
 }
 
 fn check(app: &AppHandle) -> Result<(), i32> {
+    if (std::env::args().any(|arg| arg == "--expect-installed") && !crate::updates::installed())
+        || (std::env::args().any(|arg| arg == "--expect-portable") && crate::updates::installed())
+    {
+        return Err(16);
+    }
     let window = app.get_window("main").ok_or(2)?;
     let controls = app.get_webview("controls").ok_or(2)?;
     let player = app.get_webview("player").ok_or(2)?;
@@ -101,6 +106,9 @@ fn check(app: &AppHandle) -> Result<(), i32> {
 
 #[cfg(debug_assertions)]
 fn exercise_update(settings: &Webview) -> Result<(), i32> {
+    if !rendered(settings, "document.visibilityState === 'visible' && document.querySelector('.updates h2 small').textContent.endsWith('-rc.1')") {
+        return Err(11);
+    }
     settings
         .eval("document.querySelector('.updates h2 button').click()")
         .map_err(|_| 11)?;

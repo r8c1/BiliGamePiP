@@ -67,7 +67,7 @@ jobs:
         run: npm run tauri -- build --ci --bundles nsis -- --locked
       - name: Smoke test packaged WebView2 application
         run: |
-          $app = Start-Process -FilePath ".\src-tauri\target\release\biligamepip.exe" -ArgumentList '--smoke-test' -PassThru
+          $app = Start-Process -FilePath ".\src-tauri\target\release\biligamepip.exe" -ArgumentList '--smoke-test --expect-portable' -PassThru
           if (-not $app.WaitForExit(45000)) {
             Stop-Process -Id $app.Id -Force
             throw "WebView2 smoke test timed out"

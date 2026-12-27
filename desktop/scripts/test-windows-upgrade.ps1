@@ -92,5 +92,5 @@ Write-Host 'PASS: coexisting 1.4 and 2.x, newer preferences preserved'
 Invoke-SetupTest $setup '/S'
 Assert-Migrated
 if ((Get-FileHash $prefs).Hash -ne $current) { throw 'Preferences lost on repeat install' }
-Invoke-SetupTest $newApp '--smoke-test'
+Invoke-SetupTest $newApp '--smoke-test --expect-installed'
 Write-Host 'PASS: repeat install without legacy app and installed WebView2 smoke test'
