@@ -30,78 +30,41 @@
 
 ---
 
-> **本分支开发 Windows 2.0 测试版**。Rust、Tauri 2 和 Svelte 5 客户端在 [desktop](desktop/README.md)。下方下载链接和介绍对应 1.x 正式版。
+## Windows 2.0
 
-## ✨ 为什么用 BiliGamePiP？
+BiliGamePiP 2.0 使用 Rust、Tauri 2 和 Svelte 5，支持 Windows 10 / 11 x64。通过 WebView2 打开 B 站，在选片页和置顶小窗之间切换时继续播放当前视频。窄窗口会收起工具栏文字，鼠标移出小窗后会隐藏工具栏。
 
-打副本、跑图找宝箱、跟攻略视频时，每次切出游戏暂停或回退 5 秒都很打断体验。**BiliGamePiP** 把这件事做到最简单：
+## 安装和升级
 
-* 📦 **单安装包即装即用**：支持 **简体中文 / English** 安装向导，无需浏览器插件，无需额外安装 .NET 运行时。
-* 📺 **原生 Edge WebView2 内核**：完整保留 B 站账号登录态、实时弹幕、历史记录与高画质；一键切入置顶小窗自动隐藏页眉与评论区。
-* ⌨️ **游戏内不切屏控制**：采用独立消息窗口注册标准 Win32 全局热键（`RegisterHotKey`），切小窗、玩管理员权限游戏全程稳定生效，**绝不抢游戏焦点**。
-* 🎯 **贴心避开游戏热键**：默认使用小键盘 `7 / 8 / 9 / 0 / .`，与《原神》《终末地》主键盘 `1-4` 切人完全独立；所有热键与快进秒数均可自定义。
-* 🔒 **一键鼠标穿透防误触**：锁定小窗后鼠标直接穿透点击背后游戏，按 `Alt` 或开背包甩鼠标绝不误点失焦。
-* 🔄 **增量更新**：启动时自动检查版本。支持增量补丁和完整安装包，可在更新窗口切换自动选线和 GitHub 直连。
-* 🎨 **深色播放器**：小窗顶栏显示当前快捷键，开启鼠标穿透后自动隐藏。可在设置中调整小窗不透明度。
-* 🛡️ **反作弊友好 & 完全开源**：**零进程注入、零内存读写、零模拟键鼠**，纯标准系统热键控制自身窗口内网页，代码 MIT 开源公开审计。
+从 [GitHub Releases](https://github.com/r8c1/BiliGamePiP/releases/latest) 选择一个版本下载。
 
----
+| 文件 | 用途 |
+| --- | --- |
+| `BiliGamePiP-Setup-*.exe` | 安装到当前 Windows 用户目录 |
+| `BiliGamePiP-*-windows-x64-portable.zip` | 免安装版，解压后运行 `biligamepip.exe`，需要 WebView2 运行时 |
+| `SHA256SUMS.txt` | 核对安装包和免安装 ZIP 的 SHA-256 |
 
-## ⌨️ 默认快捷键
+从 **1.x** 升级时，先退出旧客户端，避免全局快捷键冲突。2.0 首次启动会导入快捷键、小窗位置和上次网址等设置，之后独立保存。请重新登录 B 站。如需回退，可下载 [1.4.0](https://github.com/r8c1/BiliGamePiP/releases/tag/v1.4.0)。
 
-> 使用小键盘数字键时请确保 `NumLock` 已开启；无小键盘（68 / 87 配列）用户可在软件右上角 **“设置”** 中自由改键。
+从 **2.0 Beta 1** 升级时，退出测试版后安装正式版，或解压新的免安装包。两者沿用 2.0 的配置。
 
-| 默认快捷键 | 功能 | 说明 |
-| :---: | :--- | :--- |
-| **`Num7`** | 后退 5 秒 | 支持长按连续快退，视频顶部轻提示当前进度 |
-| **`Num8`** | 暂停 / 播放 | 同步控制 B 站视频与弹幕暂停/继续 |
-| **`Num9`** | 快进 5 秒 | 支持长按连续快进，跟攻略快人一步 |
-| **`Num0`** | 鼠标穿透锁定 / 解锁 | 锁定后隐藏顶栏且鼠标穿透；托盘图标亦可随时解锁 |
-| **`Num.`** | 切换普通选片 / 置顶小窗 | 自由拖动与边缘缩放，自动记忆上次小窗位置 |
+## 使用
 
----
+1. 粘贴 B 站链接或 BV 号，打开视频后点击“置顶小窗”。
+2. 拖动顶栏调整位置，在设置里调整不透明度。若小窗被游戏遮住，尝试将游戏切换为无边框窗口。
+3. 开启 Num Lock，使用小键盘控制播放。没有小键盘时，可在设置里录制其他组合键。
 
-## 🚀 三步快速上手
+| 快捷键 | 操作 |
+| --- | --- |
+| `Num7` / `Num9` | 快退 / 快进，默认 5 秒，支持长按。直播不支持跳转 |
+| `Num8` | 播放或暂停 |
+| `Num0` | 开关鼠标穿透，开启后点击会落在小窗背后 |
+| `Num.` | 切换置顶小窗和选片页 |
 
-1. **安装软件**：前往 [Releases 页面](https://github.com/r8c1/BiliGamePiP/releases/latest) 下载最新的 `BiliGamePiP-Setup-*.exe`，双击按中文向导安装。
-   > 若 Windows SmartScreen 弹出未签名提示，点击 **「更多信息」→「仍要运行」** 即可（安装包均由 GitHub Actions 云端公开构建）。
-2. **选视频并置顶小窗**：打开软件扫码登录 B 站（登录态永久保存），打开要看的视频，点击右上角 **“小窗置顶”**（或按 `Num.`）并拖到屏幕角落。
-3. **进游戏畅玩**：将《原神》/《明日方舟：终末地》的画面显示模式设为 **无边框窗口化**，即可在游戏内按小键盘随时控制视频。
+忘记解锁键时，左键点击系统托盘图标即可解除穿透并返回选片。右键菜单可以打开设置或退出。
 
----
+## 开发
 
-## ❓ 常见问题
+主分支的 Windows 客户端位于 [desktop/](desktop/)。请参阅 [构建和测试说明](desktop/README.md) 及 [Windows 构建记录](https://github.com/r8c1/BiliGamePiP/actions/workflows/desktop-windows.yml)。1.4 的源码、安装脚本和构建流程保存在 [legacy/1.4 分支](https://github.com/r8c1/BiliGamePiP/tree/legacy/1.4)。
 
-<details>
-<summary><strong>1. 为什么启动时会弹出管理员权限（UAC）提示？</strong></summary>
-<p>《原神》《明日方舟：终末地》等游戏常以管理员权限运行。受 Windows UIPI 特权隔离限制，普通权限工具在管理员游戏前台时无法稳定接收全局快捷键。本软件以同等权限运行，仅监听全局热键并操作自身内置网页，完全不触碰游戏进程。</p>
-</details>
-
-<details>
-<summary><strong>2. 进入游戏后小窗被遮住了怎么办？</strong></summary>
-<p>请将游戏画面模式从「独占全屏」改为 <strong>无边框窗口化</strong>，所有桌面置顶小窗即可正常悬浮在游戏画面上方。</p>
-</details>
-
-<details>
-<summary><strong>3. 开启鼠标穿透后忘记解锁快捷键怎么办？</strong></summary>
-<p>右键点击 Windows 右下角任务栏里的 <strong>BiliGamePiP 托盘图标</strong>，随时可点击“关闭鼠标穿透”或“退出置顶小窗”。</p>
-</details>
-
----
-
-## 🛠️ 本地构建说明（开发者）
-
-本项目基于 **.NET 8 (WinForms)** + **Microsoft Edge WebView2** + **Inno Setup 6** 构建：
-
-```powershell
-# Windows 环境下安装 .NET 8 SDK 与 Inno Setup 6 后运行：
-powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
-```
-
-安装包将生成于 `dist\BiliGamePiP-Setup-*.exe`。推送 `v*` 标签（如 `git tag v1.1.0 && git push --tags`）会自动通过 GitHub Actions 编译并发布到 **GitHub Releases**。
-
----
-
-## 📄 开源协议
-
-本项目基于 [MIT License](LICENSE) 开源，欢迎 Star、Fork 或提交 Issue 提出你的想法！
+[MIT 开源协议](LICENSE)

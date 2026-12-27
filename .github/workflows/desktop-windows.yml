@@ -1,4 +1,4 @@
-name: Windows desktop 2.0
+name: Windows desktop 2.x
 
 on:
   push:
@@ -71,19 +71,24 @@ jobs:
             throw "WebView2 smoke test timed out"
           }
           if ($app.ExitCode -ne 0) { throw "Smoke test failed with code $($app.ExitCode)" }
-      - name: Gather installer, executable and hashes
+      - name: Package installer, portable ZIP and checksums
+        id: package
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $crate = (cargo metadata --manifest-path src-tauri/Cargo.toml --no-deps --format-version 1 --locked | ConvertFrom-Json).packages | Where-Object name -eq 'biligamepip'
+          if ($crate.version -ne $version) { throw "Rust and frontend versions must match" }
+          "version=$version" >> $env:GITHUB_OUTPUT
           $installer = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
           if ($installer.Count -ne 1) { throw "Expected one NSIS installer" }
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          Copy-Item $installer[0].FullName "artifacts/BiliGamePiP-$version-windows-x64-setup.exe"
-          Copy-Item src-tauri/target/release/biligamepip.exe "artifacts/BiliGamePiP-$version-windows-x64.exe"
-          Get-FileHash artifacts/*.exe | ForEach-Object {
+          # 1.x selects the first EXE in the release as its installer.
+          Copy-Item $installer[0].FullName "artifacts/BiliGamePiP-Setup-$version.exe"
+          Compress-Archive -LiteralPath src-tauri/target/release/biligamepip.exe -DestinationPath "artifacts/BiliGamePiP-$version-windows-x64-portable.zip"
+          Get-FileHash -Path "artifacts/*.exe", "artifacts/*.zip" | ForEach-Object {
             "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
           } | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: BiliGamePiP-Windows-x64-beta
+          name: BiliGamePiP-Windows-x64-${{ steps.package.outputs.version }}
           path: desktop/artifacts/
           if-no-files-found: error

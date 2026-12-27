@@ -113,8 +113,8 @@
           <p>默认使用小键盘，主键盘 1 至 4 仍可切换角色。五组快捷键和快进、后退的秒数都能改。</p></article>
         <article><h3><svg aria-hidden="true"><use href="#pointer"/></svg>鼠标穿透</h3>
           <p>按 Num0 隐藏顶栏，点击会落在小窗背后的游戏里。再按一次即可拖动小窗，也能从托盘菜单关闭穿透。</p></article>
-        <article><h3><svg aria-hidden="true"><use href="#refresh"/></svg>应用内增量更新</h3>
-          <p>启动时自动检查版本。支持增量补丁、多线路下载和 SHA-256 校验，也可以选择 GitHub 直连。</p></article>
+        <article><h3><svg aria-hidden="true"><use href="#refresh"/></svg>检查新版本</h3>
+          <p>启动时检查新版本，也可以在设置里手动检查。发布页提供安装包、免安装 ZIP 和 SHA-256 校验文件。</p></article>
         <article><h3><svg aria-hidden="true"><use href="#code"/></svg>只控制自己的播放器</h3>
           <p>应用通过 Windows 快捷键控制内置播放器，不注入游戏、不读写游戏内存，也不模拟键鼠。</p></article>
       </div>
@@ -147,7 +147,7 @@
       <h2>三步开始边玩边看</h2>
       <ol class="steps">
         <li><h3>安装 Windows 版</h3><p>运行下载的安装包，选择简体中文或英文。无需单独安装 .NET 运行时。</p></li>
-        <li><h3>选好视频，点击“小窗置顶”</h3><p>登录 B 站，打开攻略或番剧，把小窗拖到不挡地图和技能栏的位置。可以在设置里调节不透明度。</p></li>
+        <li><h3>选好视频，点击“置顶小窗”</h3><p>登录 B 站，打开攻略或番剧，把小窗拖到不挡地图和技能栏的位置。可以在设置里调节不透明度。</p></li>
         <li><h3>切回游戏</h3><p>在游戏设置中选择“无边框窗口化”。按 Num8 暂停视频，按 Num0 开启鼠标穿透。</p></li>
       </ol>
     </section>
@@ -156,8 +156,8 @@
       <h2>常见问题</h2>
       <div>
         <details open>
-          <summary>启动时为什么会请求管理员权限？</summary>
-          <p>《原神》《明日方舟：终末地》等游戏可能以管理员权限运行。为在游戏前台使用全局快捷键，应用启动时也会申请管理员权限。快捷键通过 Windows 的 RegisterHotKey 注册。</p>
+          <summary>从 1.x 升级到 2.0 需要做什么？</summary>
+          <p>先退出旧客户端，再安装 2.0，避免快捷键冲突。首次启动会导入旧设置，B 站账号需要重新登录。</p>
         </details>
         <details>
           <summary>小窗被游戏画面盖住了怎么办？</summary>
@@ -169,7 +169,7 @@
         </details>
         <details>
           <summary>按小键盘没反应，或者键盘没有数字区？</summary>
-          <p>先确认 Num Lock 已开启。也可以在右上角打开“设置”，选中要改的按键框，按下新组合键，例如 Alt + 左方向键，再点击“保存并应用”。</p>
+          <p>先确认 Num Lock 已开启。也可以在右上角打开“设置”，选中要改的按键框，按下新组合键，例如 Alt + 左方向键，再点击“保存”。</p>
         </details>
       </div>
     </section>
