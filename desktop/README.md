@@ -6,7 +6,11 @@
 
 打开 [最新正式版](https://github.com/r8c1/BiliGamePiP/releases/latest)，下载 `BiliGamePiP-Setup-*.exe` 安装，或解压 `BiliGamePiP-*-windows-x64-portable.zip` 运行 `biligamepip.exe`。免安装版需要 WebView2 运行时。两份文件的校验值在 `SHA256SUMS.txt` 中。
 
-请先退出 1.x，以免两个客户端争用全局快捷键。2.0 安装名为 BiliGamePiP 2。首次启动从 `%LOCALAPPDATA%\BiliGamePiP\settings.json` 读取旧偏好，之后仅使用 `%LOCALAPPDATA%\io.github.r8c1.biligamepip\settings.json`。不会复制旧浏览器的 Cookie，需要在新窗口重新登录一次。独立 EXE 与安装版共用 2.0 配置。
+安装时请先退出旧版。自 2.0.1 起，Windows 安装器在用户点击安装后检查 1.4 的 Inno Setup 注册信息，先备份当前用户设置，再调用已验证的旧版卸载程序。旧版按整台电脑安装，卸载时可能需要 Windows 管理员确认。若旧版仍在运行、备份失败或卸载取消，安装会停止。请按提示处理后重新安装。免安装版不会卸载任何程序。
+
+首次启动优先使用 `%LOCALAPPDATA%\io.github.r8c1.biligamepip\settings.json`，其次是同目录的备份 `settings.v1.4.json`，最后是原来的 `%LOCALAPPDATA%\BiliGamePiP\settings.json`。保留原文件，登录 Cookie 不迁移。安装版和免安装版共用 2.x 的配置。
+
+安装器脚本位于 [src-tauri/windows](src-tauri/windows)。更新插图后，在 desktop 目录运行 `node scripts/installer-art.mjs` 重新生成两张位图。Windows 工作流在一次性构建机上安装经 SHA-256 核验的 1.4.0，检查取消、备份失败、自动卸载、保留设置和重复安装。
 
 在地址栏粘贴 B 站链接、b23.tv 短链接或 BV 号，回车打开。小窗顶部可拖动，鼠标移出后工具栏收起。左键点托盘图标可解除穿透并返回选片，右键可控制播放和退出。
 

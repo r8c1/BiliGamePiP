@@ -71,6 +71,15 @@ jobs:
             throw "WebView2 smoke test timed out"
           }
           if ($app.ExitCode -ne 0) { throw "Smoke test failed with code $($app.ExitCode)" }
+      - name: Test the 1.4 upgrade and installed application
+        run: ./scripts/test-windows-upgrade.ps1
+      - name: Save the installer preview
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Installer-preview
+          path: ${{ runner.temp }}/upgrade-welcome.png
+          if-no-files-found: warn
       - name: Package installer, portable ZIP and checksums
         id: package
         run: |

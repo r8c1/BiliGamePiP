@@ -12,7 +12,7 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
   const state: Snapshot = {
     defaults, prefs: { ...defaults, ToggleMiniMode: binding(34, 15) },
     url: 'https://www.bilibili.com/video/BV1Q541167Qg/?' + 'abc'.repeat(40),
-    version: '2.0.0', warning: '', mini: mode === 'mini',
+    version: '2.0.1', warning: '', mini: mode === 'mini',
     locked: false, skipped: '', smoke: false
   }
   await page.setViewportSize({ width, height })
@@ -31,7 +31,7 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
             return args.handler
           }
           if (cmd === 'initial') return state
-          if (cmd === 'check_update') return { version:'2.0.1', signed:false }
+          if (cmd === 'check_update') return { version:'2.0.2', signed:false }
           if (cmd === 'action') {
             calls.push(args)
             if (args.input === 'bad') throw new Error('请输入有效的 B 站链接或 BV 号')
@@ -148,5 +148,5 @@ test('更新跳过与取消改键', async ({page}) => {
   await page.getByRole('button',{name:'检查更新'}).click()
   await expect(page.getByRole('button',{name:'发布页'})).toBeVisible()
   await page.getByRole('button',{name:'取消'}).click()
-  expect(await page.evaluate(() => (window as any).calls)).toEqual([{name:'skip',input:'2.0.1'}, {name:'cancel'}])
+  expect(await page.evaluate(() => (window as any).calls)).toEqual([{name:'skip',input:'2.0.2'}, {name:'cancel'}])
 })

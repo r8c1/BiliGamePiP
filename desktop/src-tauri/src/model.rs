@@ -172,7 +172,14 @@ impl Default for Settings {
 impl Settings {
     pub fn load(path: &Path, legacy: &Path) -> io::Result<Self> {
         // 旧客户端可能将空绑定保存为 null。只从 1.x 读取一次，永不写回。
-        let source = if path.exists() { path } else { legacy };
+        let backup = path.with_file_name("settings.v1.4.json");
+        let source = if path.try_exists()? {
+            path
+        } else if backup.try_exists()? {
+            &backup
+        } else {
+            legacy
+        };
         let mut settings = match fs::read_to_string(source) {
             Ok(raw) => {
                 let mut json: serde_json::Value =
@@ -341,6 +348,27 @@ mod tests {
         settings.save(&new).unwrap();
         assert_eq!(Settings::load(&new, &old).unwrap().prefs.seek_seconds, 9);
         assert_eq!(fs::read_to_string(old).unwrap(), raw);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn installer_backup_survives_legacy_removal_and_never_overrides_v2() {
+        let dir = std::env::temp_dir().join(format!("bgp-backup-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("removed/settings.json");
+        let new = dir.join("settings.json");
+        let backup = dir.join("settings.v1.4.json");
+        let raw = r#"{"SeekSeconds":17,"MiniX":-472,"MiniOpacity":0.65,"PlayPause":{"Modifiers":2,"VirtualKey":83}}"#;
+        fs::write(&backup, raw).unwrap();
+        let mut settings = Settings::load(&new, &old).unwrap();
+        assert_eq!(settings.prefs.seek_seconds, 17);
+        assert_eq!(settings.prefs.mini_opacity, 0.65);
+        assert_eq!(settings.prefs.play_pause.virtual_key, 83);
+        assert_eq!(settings.mini_x, -472);
+        settings.prefs.seek_seconds = 11;
+        settings.save(&new).unwrap();
+        assert_eq!(Settings::load(&new, &old).unwrap().prefs.seek_seconds, 11);
+        assert_eq!(fs::read_to_string(backup).unwrap(), raw);
         fs::remove_dir_all(dir).unwrap();
     }
 
