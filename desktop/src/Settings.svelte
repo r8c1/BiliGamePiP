@@ -2,7 +2,8 @@
   import { onMount, untrack } from 'svelte'
   import { Channel, invoke } from '@tauri-apps/api/core'
   import { ArrowUpRight, Download, Keyboard, Monitor, Moon, Sun, SlidersHorizontal, RefreshCw } from '@lucide/svelte'
-  import { action, capture, keys, keyLabel, shortcuts, type Shortcut, type Snapshot, type Update } from './bridge'
+  import { action, capture, commonSingleKey, keys, keyLabel, sameBinding, shortcuts,
+    type Shortcut, type Snapshot, type Update } from './bridge'
 
   let { initial }: { initial: Snapshot } = $props()
   const themes = [
@@ -12,6 +13,13 @@
   ] as const
   let draft = $state(untrack(() => structuredClone(initial.prefs)))
   let recording = $state<Shortcut | null>(null)
+  let testing = $state(false)
+  let testResult = $state('')
+  let confirmed = $state('')
+  let riskNotice = $state<HTMLLabelElement>()
+  const risks = $derived(keys.filter(key => commonSingleKey(draft[key]) &&
+    !sameBinding(draft[key], initial.prefs[key])).map(key => keyLabel(draft[key])).join('、'))
+  const conflicts = $derived(keys.filter(key => initial.conflicts.some(b => sameBinding(b, draft[key]))))
   let saving = $state(false)
   let error = $state(untrack(() => initial.warning))
   let status = $state('')
@@ -23,44 +31,56 @@
   let available = $state.raw<Update | null>(null)
 
   onMount(() => {
-    if (!initial.smoke && initial.prefs.CheckUpdates && document.visibilityState === 'visible') void check(true)
+    if (!initial.smoke && initial.prefs.CheckUpdates) void check(true)
     return () => { document.documentElement.dataset.theme = initial.prefs.Theme }
   })
   $effect(() => { document.documentElement.dataset.theme = draft.Theme })
+  $effect(() => {
+    if (risks) riskNotice?.scrollIntoView({block:'nearest'})
+  })
 
   function keydown(e: KeyboardEvent) {
     if (downloading) {
       if (e.key === 'Escape') void cancelDownload()
       return
     }
-    if (recording === null) {
+    if (!testing && recording === null) {
       if (e.key === 'Escape') void perform('cancel')
       return
     }
+    if (testing && e.key === 'Tab') return
     e.preventDefault()
     if (e.key === 'Escape') {
       recording = null
+      testing = false
+      error = ''
       return
     }
     if (/^Numpad(\d|Decimal)$/.test(e.code) && (e.keyCode < 96 || e.keyCode > 111)) {
-      error = '请开启 Num Lock 后再录入小键盘数字'
+      error = '请开启 Num Lock 后再使用小键盘数字'
       return
     }
     const binding = capture(e)
     if (!binding || e.repeat) return
-    const duplicate = keys.find(key => key !== recording && binding.VirtualKey &&
-      draft[key].Modifiers === binding.Modifiers && draft[key].VirtualKey === binding.VirtualKey)
+    const duplicate = keys.find(key => key !== recording && binding.VirtualKey && sameBinding(draft[key], binding))
+    if (testing) {
+      error = ''
+      testResult = duplicate ? keyLabel(binding) + ' · ' + shortcuts[duplicate] : '未绑定此按键'
+      return
+    }
+    if (!recording) return
     if (duplicate) {
       error = '此组合已用于“' + shortcuts[duplicate] + '”，请换一个'
       return
     }
     draft[recording] = binding
+    confirmed = ''
     error = ''
     recording = null
   }
 
   async function perform(name: 'save' | 'cancel') {
-    if (saving || downloading) return
+    if (saving || downloading || (name === 'save' && (recording || (risks && confirmed !== risks)))) return
     saving = true
     error = ''
     try {
@@ -155,23 +175,42 @@
 
     <section>
       <h2><Keyboard />全局快捷键
+        <button type="button" class="text-link" aria-pressed={testing}
+          onblur={() => testing = false}
+          onclick={() => { testing = !testing; testResult = ''; error = '' }}>
+          {testing ? '结束试按' : '试按'}
+        </button>
         <button type="button" class="text-link" onclick={() => {
           for (const key of keys) draft[key] = {...initial.defaults[key]}
+          confirmed = ''
           error = ''
         }}>恢复默认</button>
       </h2>
-      <p class="hint">点击按键后录入新组合，Delete 清除，Esc 取消。</p>
+      <p class="hint paused">设置打开期间，全局快捷键已暂停。关闭后恢复。</p>
+      {#if testing}
+        <p class="hint" role="status">{testResult || '请按下快捷键，试按不会控制视频。Esc 结束。'}</p>
+      {:else}
+        <p class="hint">点击录制，Delete 清除，Esc 取消。小键盘需开启 <span>Num Lock</span>。</p>
+      {/if}
       {#each keys as key}
         <div class="row shortcut">
-          <span>{shortcuts[key]}</span>
+          <span>{shortcuts[key]}{#if conflicts.includes(key)}<strong id={'conflict-' + key} class="occupied">已占用</strong>{/if}</span>
           <button type="button" class={['binding',{recording: recording === key}]}
             title={keyLabel(draft[key])} aria-label={'录制' + shortcuts[key]}
+            aria-describedby={conflicts.includes(key) ? 'conflict-' + key : undefined}
             onblur={() => { if (recording === key) recording = null }}
             onclick={() => {recording = recording === key ? null : key; error = ''}}>
             {recording === key ? '请按下快捷键…' : keyLabel(draft[key])}
           </button>
         </div>
       {/each}
+      {#if risks}
+        <label class="risk" bind:this={riskNotice}>
+          <input type="checkbox" checked={confirmed === risks}
+            onchange={e => confirmed = e.currentTarget.checked ? risks : ''} />
+          <span>单独按 {risks} 会触发全局快捷键，可能影响游戏或打字。我仍要使用这些按键。</span>
+        </label>
+      {/if}
     </section>
 
     </fieldset>
@@ -201,6 +240,7 @@
   <footer>
     {#if error}<span class="error" role="alert">{error}</span>{/if}
     <button type="button" disabled={saving || downloading} onclick={() => perform('cancel')}>取消</button>
-    <button class="primary" type="submit" disabled={saving || downloading || recording !== null}>保存</button>
+    <button class="primary" type="submit"
+      disabled={saving || downloading || recording !== null || (!!risks && confirmed !== risks)}>保存</button>
   </footer>
 </form>

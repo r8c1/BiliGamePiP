@@ -25,6 +25,8 @@ export interface Snapshot {
   mini: boolean
   locked: boolean
   warning: string
+  conflicts: Binding[]
+  preferencesOpen: boolean
   version: string
   skipped: string
   smoke: boolean
@@ -56,6 +58,15 @@ export function keyLabel(binding: Binding) {
   if (!key) return '未设置'
   return [mods & 2 && 'Ctrl', mods & 1 && 'Alt', mods & 4 && 'Shift',
     mods & 8 && 'Win', keyName(key)].filter(Boolean).join(' + ')
+}
+
+export function sameBinding(a: Binding, b: Binding) {
+  return a.VirtualKey === b.VirtualKey && a.Modifiers === b.Modifiers
+}
+
+export function commonSingleKey({ VirtualKey: key, Modifiers: mods }: Binding) {
+  return !mods && ((key >= 48 && key <= 57) || (key >= 65 && key <= 90) ||
+    (key >= 32 && key <= 40) || [9, 13, 20, 144].includes(key))
 }
 
 export function capture(e: KeyboardEvent): Binding | undefined {

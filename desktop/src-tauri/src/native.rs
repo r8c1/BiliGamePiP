@@ -1,5 +1,6 @@
 use crate::model::{Bounds, Mode};
 use tauri::{LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, Window};
+use windows_sys::Win32::Foundation::{GetLastError, SetLastError};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA,
     WS_EX_LAYERED,
@@ -68,14 +69,26 @@ pub fn interaction(win: &Window, mode: Mode, opacity: f64) -> Result {
     // Tauri manages WS_EX_TRANSPARENT. Keep WS_EX_LAYERED for translucent
     // unlocked windows too, and remove it again when returning to the browser.
     unsafe {
+        // Both APIs may return zero on success when the original style is empty.
+        SetLastError(0);
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        if alpha < 255 || locked {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED as isize);
-            if SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {
+        if style == 0 && GetLastError() != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let layered = alpha < 255 || locked;
+        let next = if layered {
+            style | WS_EX_LAYERED as isize
+        } else {
+            style & !(WS_EX_LAYERED as isize)
+        };
+        if next != style {
+            SetLastError(0);
+            if SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next) == 0 && GetLastError() != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
-        } else if style & WS_EX_LAYERED as isize != 0 {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED as isize));
+        }
+        if layered && SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {
+            return Err(std::io::Error::last_os_error().into());
         }
     }
     Ok(())
@@ -91,17 +104,15 @@ pub fn layout(win: &Window, mode: Mode, hover: bool) -> Result {
         position: PhysicalPosition::new(0, top as i32).into(),
         size: PhysicalSize::new(size.width, height).into(),
     };
-    if let Some(bar) = win.get_webview("controls") {
-        if height == 0 {
-            bar.hide()?;
-        } else {
-            bar.set_bounds(rect(0, height))?;
-            bar.show()?;
-        }
+    let bar = win.get_webview("controls").ok_or("工具栏未就绪")?;
+    let player = win.get_webview("player").ok_or("播放器未就绪")?;
+    if height == 0 {
+        bar.hide()?;
+    } else {
+        bar.set_bounds(rect(0, height))?;
+        bar.show()?;
     }
-    if let Some(player) = win.get_webview("player") {
-        player.set_bounds(rect(height, size.height - height))?;
-    }
+    player.set_bounds(rect(height, size.height - height))?;
     Ok(())
 }
 

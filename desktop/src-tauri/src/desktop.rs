@@ -1,6 +1,6 @@
 use crate::{
-    hotkeys::Hotkeys,
-    model::{self, Bounds, Mode, Preferences, Settings},
+    hotkeys::{lock_notice, Hotkeys},
+    model::{self, Binding, Bounds, Mode, Preferences, Settings},
     native::{self, Result as DesktopResult},
 };
 use serde::Serialize;
@@ -20,6 +20,8 @@ struct Session {
     hover: bool,
     normal: Option<(Bounds, bool)>,
     warning: String,
+    conflicts: Vec<Binding>,
+    preferences_open: bool,
 }
 struct Desktop {
     path: PathBuf,
@@ -42,14 +44,9 @@ impl Desktop {
         if self.smoke {
             return Ok(());
         }
-        let conflicts = self
-            .keys
-            .bind(Some(self.read().settings.prefs.bindings()))?;
-        self.read().warning = if conflicts.is_empty() {
-            String::new()
-        } else {
-            format!("{} 快捷键被占用，请在设置中更换", conflicts.join("、"))
-        };
+        let bindings = self.read().settings.prefs.bindings();
+        let conflicts = self.keys.bind(Some(bindings))?;
+        self.read().conflicts = conflicts;
         Ok(())
     }
 }
@@ -63,6 +60,8 @@ pub struct Snapshot {
     mini: bool,
     locked: bool,
     warning: String,
+    conflicts: Vec<Binding>,
+    preferences_open: bool,
     version: String,
     skipped: String,
     smoke: bool,
@@ -77,6 +76,8 @@ fn snapshot(app: &AppHandle) -> Snapshot {
         mini: s.mode != Mode::Browse,
         locked: s.mode == Mode::PassThrough,
         warning: s.warning.clone(),
+        conflicts: s.conflicts.clone(),
+        preferences_open: s.preferences_open,
         version: app.package_info().version.to_string(),
         skipped: s.settings.skipped_update_version.clone(),
         smoke: state.smoke,
@@ -132,90 +133,169 @@ pub fn save_before_update(app: &AppHandle) -> DesktopResult {
     remember(&main_window(app)?, &app.state::<Desktop>())
 }
 
+fn place(win: &Window, mode: Mode, placement: Option<(Bounds, bool)>) -> DesktopResult {
+    if let Some((bounds, maximized)) = placement {
+        native::place(win, bounds, mode != Mode::Browse)?;
+        if maximized {
+            win.maximize()?;
+        }
+    }
+    Ok(())
+}
+
 fn switch(app: &AppHandle, next: Mode) -> DesktopResult {
     let state = app.state::<Desktop>();
     let win = main_window(app)?;
-    let (previous, settings, normal) = {
+    let (previous, settings, mut normal, unlock) = {
         let s = state.read();
-        (s.mode, s.settings.clone(), s.normal)
+        let key = s.settings.prefs.toggle_click_through;
+        let available = !s.preferences_open && !s.conflicts.contains(&key);
+        (
+            s.mode,
+            s.settings.clone(),
+            s.normal,
+            available.then_some(key),
+        )
     };
-    if previous == next {
-        return Ok(());
-    }
     if win.is_minimized()? {
         win.unminimize()?;
     }
-    if previous == Mode::Browse {
+    // A failed recovery retains the normal bounds for the next tray click.
+    if previous == next && !(next == Mode::Browse && normal.is_some()) {
+        return Ok(());
+    }
+    state.read().warning.clear();
+    let placement = if next == Mode::Browse {
+        if previous != Mode::Browse {
+            if let Err(e) = remember(&win, &state) {
+                state.read().warning = e.to_string();
+            }
+        }
+        normal
+    } else if previous == Mode::Browse {
         let maximized = win.is_maximized()?;
         if maximized {
             win.unmaximize()?;
         }
-        state.read().normal = Some((native::bounds(&win)?, maximized));
-        native::place(
-            &win,
+        normal = Some((native::bounds(&win)?, maximized));
+        Some((
             Bounds {
                 x: settings.mini_x,
                 y: settings.mini_y,
                 width: settings.mini_width,
                 height: settings.mini_height,
             },
-            true,
-        )?;
-    } else if next == Mode::Browse {
-        if let Err(e) = remember(&win, &state) {
-            state.read().warning = e.to_string();
+            false,
+        ))
+    } else {
+        None
+    };
+
+    // Placement may synchronously trigger resize callbacks. Publish only
+    // after the layout, interaction flags and page commands have succeeded.
+    let change = || -> DesktopResult {
+        if next == Mode::Browse {
+            native::interaction(&win, next, 1.)?;
         }
-        native::interaction(&win, Mode::Browse, 1.)?;
-        if let Some((bounds, maximized)) = normal {
-            native::place(&win, bounds, false)?;
-            if maximized {
-                win.maximize()?;
+        place(&win, next, placement)?;
+        native::layout(&win, next, next == Mode::Mini)?;
+        if next != Mode::Browse {
+            native::interaction(&win, next, settings.prefs.mini_opacity)?;
+        }
+        let view = player(app)?;
+        match next {
+            Mode::Browse => view.eval("window.__bgp?.restore()")?,
+            Mode::PassThrough => {
+                let notice = serde_json::to_string(&lock_notice(unlock))?;
+                view.eval(format!(
+                    "window.__bgp?.mini(); window.__bgp?.osd({notice}, 3200)"
+                ))?;
             }
+            Mode::Mini if previous == Mode::PassThrough => {
+                view.eval("window.__bgp?.osd('已解除穿透')")?
+            }
+            Mode::Mini => view.eval("if (window.__bgp?.mini()) window.__bgp.osd('小窗已置顶')")?,
         }
+        Ok(())
+    };
+    if let Err(error) = change() {
+        // Never roll back to a click-through window. Try all recovery steps,
+        // including restoring the page if the normal window bounds are no longer valid.
+        let interaction = native::interaction(&win, Mode::Browse, 1.);
+        let placement = place(&win, Mode::Browse, normal);
+        let layout = native::layout(&win, Mode::Browse, false);
+        let page = player(app).and_then(|view| Ok(view.eval("window.__bgp?.restore()")?));
+        let recovered = interaction.is_ok() && placement.is_ok() && layout.is_ok() && page.is_ok();
+        let message = if recovered {
+            "切换失败，已返回选片"
+        } else {
+            "切换失败，请左键点托盘重试恢复"
+        };
+        {
+            let mut s = state.read();
+            if interaction.is_ok() {
+                s.mode = Mode::Browse;
+                s.hover = false;
+            }
+            s.normal = if recovered { None } else { normal };
+            s.warning = message.into();
+        }
+        publish(app);
+        if let Ok(view) = player(app) {
+            let _ = view.eval(format!("window.__bgp?.osd('{message}', 3200)"));
+        }
+        return Err(format!("{message}（{error}）").into());
     }
     {
         let mut s = state.read();
+        s.normal = if next == Mode::Browse { None } else { normal };
         s.mode = next;
         s.hover = next == Mode::Mini;
     }
-    native::interaction(&win, next, settings.prefs.mini_opacity)?;
-    native::layout(&win, next, next == Mode::Mini)?;
     publish(app);
-    let view = player(app)?;
-    if previous == Mode::Browse {
-        view.eval("window.__bgp?.mini()")?;
-    }
-    let js = match next {
-        Mode::Browse => "window.__bgp?.restore()",
-        Mode::PassThrough => "window.__bgp?.osd('鼠标穿透已开启，可从托盘解锁')",
-        Mode::Mini if previous == Mode::PassThrough => "window.__bgp?.osd('已解除穿透')",
-        Mode::Mini => "window.__bgp?.osd('小窗已置顶')",
-    };
-    view.eval(js)?;
     Ok(())
 }
 
-fn preferences(app: &AppHandle, open: bool) -> DesktopResult {
+fn open_preferences(app: &AppHandle) -> DesktopResult {
     let state = app.state::<Desktop>();
     let window = app
         .get_webview_window("preferences")
         .ok_or("设置窗口未就绪")?;
-    if open {
-        let pinned = state.read().mode != Mode::Browse;
-        window.set_always_on_top(pinned)?;
-        window.unminimize()?;
-        window.show()?;
-        window.set_focus()?;
+    let pinned = state.read().mode != Mode::Browse;
+    window.set_always_on_top(pinned)?;
+    window.unminimize()?;
+    let opening = !state.read().preferences_open;
+    if opening {
         state.keys.bind(None)?;
-        if !crate::updates::downloading() {
-            app.emit_to(EventTarget::webview("preferences"), "edit", snapshot(app))?;
-        }
-    } else {
-        crate::updates::cancel_download();
-        window.hide()?;
-        state.resume()?;
+        state.read().preferences_open = true;
         publish(app);
     }
+    if let Err(e) = window.show().and_then(|_| window.set_focus()) {
+        if opening {
+            let _ = window.hide();
+            state.read().preferences_open = false;
+            let resumed = state.resume();
+            publish(app);
+            resumed?;
+        }
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+// The caller has registered the saved bindings, either during save or cancel.
+// Keep them suspended if Windows leaves the editing window open.
+fn hide_preferences(app: &AppHandle) -> DesktopResult {
+    let state = app.state::<Desktop>();
+    let window = app
+        .get_webview_window("preferences")
+        .ok_or("设置窗口未就绪")?;
+    if let Err(e) = window.hide() {
+        state.keys.bind(None)?;
+        return Err(e.into());
+    }
+    state.read().preferences_open = false;
+    publish(app);
     Ok(())
 }
 
@@ -260,31 +340,52 @@ fn run_action(
         }
         "hide" => win.hide()?,
         "restore" => {
-            switch(app, Mode::Browse)?;
+            let restored = switch(app, Mode::Browse);
             win.unminimize()?;
             win.show()?;
+            restored?;
             win.set_focus()?;
         }
-        "settings" => preferences(app, true)?,
-        "cancel" => preferences(app, false)?,
+        "settings" => open_preferences(app)?,
+        "cancel" => {
+            crate::updates::cancel_download();
+            state.resume()?;
+            hide_preferences(app)?;
+        }
         "save" => {
             let new = prefs.ok_or("缺少设置")?;
             new.validate()?;
-            let conflicts = state.keys.bind(Some(new.bindings()))?;
+            let conflicts = if state.smoke {
+                Vec::new()
+            } else {
+                state.keys.bind(Some(new.bindings()))?
+            };
             if !conflicts.is_empty() {
                 state.keys.bind(None)?;
-                return Err(format!("{} 快捷键被占用，请更换或清除", conflicts.join("、")).into());
+                state.read().conflicts = conflicts;
+                publish(app);
+                return Err("快捷键被占用，请更换或清除标记的按键".into());
             }
             let mut settings = state.read().settings.clone();
             settings.prefs = new;
-            if let Err(e) = settings.save(&state.path) {
-                state.keys.bind(None)?;
-                return Err(e.into());
+            if !state.smoke {
+                if let Err(e) = settings.save(&state.path) {
+                    state.keys.bind(None)?;
+                    return Err(e.into());
+                }
             }
             let opacity = settings.prefs.mini_opacity;
-            state.read().settings = settings;
-            preferences(app, false)?;
-            native::interaction(&win, mode, opacity)?;
+            {
+                let mut s = state.read();
+                s.settings = settings;
+                s.conflicts.clear();
+                s.warning.clear();
+            }
+            hide_preferences(app)?;
+            if mode != Mode::Browse && native::interaction(&win, mode, opacity).is_err() {
+                switch(app, Mode::Browse)?;
+                player(app)?.eval("window.__bgp?.osd('小窗透明度设置失败，已返回选片')")?;
+            }
         }
         "skip" => {
             let version = input.ok_or("缺少版本号")?.parse::<semver::Version>()?;
@@ -401,13 +502,14 @@ fn watch_pointer(app: AppHandle) {
             let _ = win.run_on_main_thread(move || {
                 let state = window.state::<Desktop>();
                 {
-                    let mut s = state.read();
+                    let s = state.read();
                     if s.mode != Mode::Mini || hover == s.hover {
                         return;
                     }
-                    s.hover = hover;
                 }
-                let _ = native::layout(&window, Mode::Mini, hover);
+                if native::layout(&window, Mode::Mini, hover).is_ok() {
+                    state.read().hover = hover;
+                }
             });
         }
     });
@@ -591,6 +693,8 @@ pub fn setup(app: &mut App) -> DesktopResult {
             hover: false,
             normal: None,
             warning: String::new(),
+            conflicts: Vec::new(),
+            preferences_open: false,
         }),
     });
     create_windows(app, smoke, url)?;

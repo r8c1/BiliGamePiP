@@ -12,7 +12,8 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
   const state: Snapshot = {
     defaults, prefs: { ...defaults, ToggleMiniMode: binding(34, 15) },
     url: 'https://www.bilibili.com/video/BV1Q541167Qg/?' + 'abc'.repeat(40),
-    version: '2.0.2', warning: '', mini: mode === 'mini',
+    version: '2.0.3', warning: '', mini: mode === 'mini',
+    conflicts: [], preferencesOpen: mode === 'settings',
     locked: false, skipped: '', smoke: false
   }
   await page.setViewportSize({ width, height })
@@ -21,8 +22,13 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
     const calls: unknown[] = []
     const callbacks: Function[] = []
     const events = new Map<string, number>()
+    let rejectLock = false
+    const emit = (changes: Partial<Snapshot>) => {
+      Object.assign(state, changes)
+      callbacks[events.get('snapshot')!]({payload: structuredClone(state)})
+    }
     Object.assign(window, {
-      calls,
+      calls, emit, failLock: () => rejectLock = true,
       __TAURI_INTERNALS__: {
         metadata: {currentWebview: { label }, currentWindow: { label: 'main' }},
         transformCallback: (fn: Function) => callbacks.push(fn) - 1,
@@ -32,7 +38,7 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
             return args.handler
           }
           if (cmd === 'initial') return state
-          if (cmd === 'check_update') return { version:'2.0.3', signed }
+          if (cmd === 'check_update') return { version:'2.0.4', signed }
           if (cmd === 'install_update') {
             calls.push({cmd,version:args.version})
             args.progress.onmessage({received: 3, total: 4})
@@ -45,11 +51,10 @@ async function boot(page: Page, width: number, height: number, mode: 'settings'|
           if (cmd === 'releases') calls.push({cmd})
           if (cmd === 'action') {
             calls.push(args)
+            if (rejectLock && args.name === 'lock') throw '切换失败，请左键点托盘重试恢复'
             if (args.input === 'bad') throw new Error('请输入有效的 B 站链接或 BV 号')
             if (args.name === 'mini' || args.name === 'lock') {
-              state.mini = args.name === 'mini' ? !state.mini : true
-              state.locked = args.name === 'lock'
-              callbacks[events.get('snapshot')!]({payload: {...state}})
+              emit({mini: args.name === 'mini' ? !state.mini : true, locked: args.name === 'lock'})
             }
           }
         }
@@ -118,6 +123,13 @@ test('输入地址和错误恢复', async ({page}) => {
   await input.press('Enter')
   await expect(page.locator('.inline-error')).toBeVisible()
   await page.locator('.inline-error').click()
+  await expect(input).toHaveValue('bad')
+  await expect(input).toBeFocused()
+  await input.press('End')
+  await input.press('Backspace')
+  await expect(input).toHaveValue('ba')
+  await input.press('Escape')
+  await expect(input).toHaveValue(/^https:\/\/www\.bilibili\.com\//)
   await input.fill('BV1Q541167Qg')
   await page.getByRole('button',{name:'打开链接'}).click()
   expect(await page.evaluate(() => (window as any).calls.at(-1))).toMatchObject({name:'navigate',input:'BV1Q541167Qg'})
@@ -159,7 +171,7 @@ test('更新跳过与取消改键', async ({page}) => {
   await page.getByRole('button',{name:'检查更新'}).click()
   await expect(page.getByRole('button',{name:'发布页'})).toBeVisible()
   await page.getByRole('button',{name:'取消'}).click()
-  expect(await page.evaluate(() => (window as any).calls)).toEqual([{name:'skip',input:'2.0.3'}, {name:'cancel'}])
+  expect(await page.evaluate(() => (window as any).calls)).toEqual([{name:'skip',input:'2.0.4'}, {name:'cancel'}])
 })
 
 test('应用内更新显示进度，允许取消、重试和验证失败后手动下载', async ({page}) => {
@@ -179,7 +191,7 @@ test('应用内更新显示进度，允许取消、重试和验证失败后手�
   await expect(page.getByText(/签名验证失败/)).toBeVisible()
   await page.getByRole('button', {name:'发布页'}).click()
   expect(await page.evaluate(() => (window as any).calls)).toEqual([
-    {cmd:'install_update', version:'2.0.3'}, {cmd:'install_update', version:'2.0.3'}, {cmd:'releases'}
+    {cmd:'install_update', version:'2.0.4'}, {cmd:'install_update', version:'2.0.4'}, {cmd:'releases'}
   ])
 })
 
@@ -189,4 +201,84 @@ test('未保存的设置不会被重启丢弃', async ({page}) => {
   await page.getByRole('button', {name:'更新并重启'}).click()
   await expect(page.getByText(/请先保存更改/)).toBeVisible()
   expect(await page.evaluate(() => (window as any).calls)).toEqual([])
+})
+
+test('小窗切换失败可见且可关闭，窄屏仍可返回选片', async ({page}) => {
+  await boot(page, 280, 32, 'mini')
+  await page.evaluate(() => (window as any).failLock())
+  await page.getByRole('button',{name:'鼠标穿透'}).click()
+  await expect(page.getByRole('alert')).toContainText('左键点托盘')
+  await checkGeometry(page)
+  await capture(page, 'mini-error')
+  await page.getByRole('button',{name:'关闭错误提示'}).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button',{name:'返回选片'}).click()
+  await expect(page.locator('nav.main')).toBeVisible()
+})
+
+test('设置重入与冲突通知保留草稿，真正关闭再打开才重置', async ({page}) => {
+  await boot(page, 360, 520, 'settings')
+  const seconds = page.getByRole('spinbutton')
+  await seconds.fill('23')
+  await page.getByRole('button',{name:'浅色'}).click()
+  await page.evaluate(() => (window as any).emit({
+    preferencesOpen:true, conflicts:[{Modifiers:0,VirtualKey:105}]
+  }))
+  await expect(page.getByRole('button',{name:'录制快进'})).toHaveAccessibleDescription('已占用')
+  await expect(seconds).toHaveValue('23')
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light')
+  await checkGeometry(page)
+  await capture(page, 'shortcut-conflict')
+  await page.getByRole('button',{name:'录制快进'}).click()
+  await page.keyboard.press('Control+k')
+  await expect(page.getByText('已占用')).toHaveCount(0)
+  await page.evaluate(() => (window as any).emit({preferencesOpen:false}))
+  await expect(seconds).toHaveCount(0)
+  await page.evaluate(() => (window as any).emit({preferencesOpen:true,conflicts:[]}))
+  await expect(seconds).toHaveValue('5')
+})
+
+test('单键触发风险需确认，试按只检查草稿且不会修改或触发全局按键', async ({page}) => {
+  await boot(page, 360, 420, 'settings')
+  await expect(page.getByText(/全局快捷键已暂停/)).toBeVisible()
+  const record = page.getByRole('button',{name:'录制快进'})
+  await record.click()
+  await page.keyboard.press('w')
+  const save = page.getByRole('button',{name:'保存'})
+  await expect(save).toBeDisabled()
+  await expect(page.getByRole('checkbox',{name:/单独按 W/})).toBeInViewport()
+  await page.getByRole('button',{name:'试按'}).click()
+  await page.keyboard.press('w')
+  await expect(page.getByText('W · 快进')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(record).toHaveText('W')
+  expect(await page.evaluate(() => (window as any).calls)).toEqual([])
+  await page.getByRole('checkbox',{name:/单独按 W/}).check()
+  await expect(save).toBeEnabled()
+  await record.click()
+  await page.keyboard.press('Space')
+  await expect(save).toBeDisabled()
+  await page.getByRole('checkbox',{name:/单独按 Space/}).check()
+  await checkGeometry(page)
+  await capture(page,'shortcut-risk')
+  await save.click()
+  expect(await page.evaluate(() => (window as any).calls.at(-1))).toMatchObject({
+    name:'save', prefs:{SeekForward:binding(32)}
+  })
+})
+
+test('启动热键冲突与普通更新有不同提示', async ({page}) => {
+  await boot(page, 601, 56, 'main')
+  const settings = page.getByRole('button',{name:'设置'})
+  await expect(settings).toHaveAttribute('title',/新版本/)
+  await page.evaluate(() => (window as any).emit({conflicts:[{Modifiers:0,VirtualKey:96}]}))
+  await expect(settings).toHaveAttribute('title',/被占用/)
+  await expect(settings).toHaveText('快捷键冲突')
+  await checkGeometry(page)
+  await capture(page,'main-conflict')
+  await page.setViewportSize({width:380, height:56})
+  await checkGeometry(page)
+  await capture(page,'main-conflict-380')
+  await page.evaluate(() => (window as any).emit({preferencesOpen:true}))
+  await expect(settings).toHaveText('热键已暂停')
 })

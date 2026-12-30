@@ -73,6 +73,14 @@ nav.main { padding: 0 12px; gap: 4px; border-bottom: 1px solid var(--line) }
   content: ""; position: absolute; top: 3px; right: 2px; width: 6px; height: 6px;
   border-radius: 50%; background: var(--accent);
 }
+.main .conflict { color: var(--error); background: var(--hover) }
+.main .conflict::after { content: none }
+.operation-error {
+  position: fixed; inset: 0; background: var(--surface); color: var(--error); padding-left: 10px;
+  display: flex; align-items: center; justify-content: space-between; font-size: 13px;
+}
+.operation-error span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.operation-error button { height: min(32px, 100dvh); font-size: 18px }
 .main form {
   position: relative;
   flex: 1 1 0;
@@ -111,6 +119,10 @@ nav.mini { gap: 2px; padding: 0 4px; font-size: 12px }
 @media (max-width: 600px) {
   nav.main { padding: 0 8px; gap: 2px }
   .main span { display: none }
+  .main .conflict::after {
+    content: "!"; position: absolute; right: 0; top: 0; width: 14px; height: 14px;
+    font: bold 11px/14px sans-serif; border-radius: 50%; color: var(--bg); background: var(--error);
+  }
   .main .primary { padding-inline: 10px }
   .main form { margin-inline: 4px }
 }
@@ -122,13 +134,14 @@ nav.mini { gap: 2px; padding: 0 4px; font-size: 12px }
 }
 .preferences { height: 100dvh; display: flex; flex-direction: column }
 main { overflow-y: auto; flex: 1; padding: 0 24px; scrollbar-width: thin }
-section { padding: 12px 0 }
+section { padding: 10px 0 }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0 }
 section + section, .updates { border-top: 1px solid var(--line) }
 h2 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 8px }
 h2 svg { color: var(--accent) }
 h2 small { font-size: 12px; font-weight: 400; color: var(--subtle) }
 .text-link { color: var(--accent); margin-left: auto; font-size: 13px; font-weight: 500; height: 28px; padding: 0 4px }
+.text-link + .text-link { margin-left: 0 }
 .row { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 42px }
 .value, .themes, .auto { display: inline-flex; align-items: center; gap: 8px }
 .value, .hint, .auto { font-size: 13px; color: var(--subtle) }
@@ -141,6 +154,13 @@ input[type="number"] { color: var(--ink); width: 64px; height: 30px; padding: 0 
 input[type="range"] { width: clamp(108px, 30vw, 168px); cursor: pointer }
 output { text-align: right; width: 40px; color: var(--ink) }
 .hint:not(:empty) { margin: 4px 0 8px; line-height: 20px }
+.hint.paused { color: var(--ink); margin: 0 }
+.hint.paused + .hint { margin-top: 0 }
+.hint span { white-space: nowrap }
+.risk { display: flex; gap: 8px; align-items: start; margin-top: 8px; font-size: 13px; cursor: pointer }
+.risk input { margin-top: 3px; flex: none; width: 16px; height: 16px }
+.occupied { margin-left: 6px; font-size: 12px; color: var(--error) }
+.binding[aria-describedby] { border-color: var(--error) }
 .shortcut { min-height: 38px; font-size: 13px; padding: 3px 0 }
 .shortcut > span { flex: none }
 .binding {

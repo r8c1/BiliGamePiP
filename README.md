@@ -65,6 +65,8 @@ BiliGamePiP 2.0 使用 Rust、Tauri 2 和 Svelte 5，支持 Windows 10 / 11 x64�
 
 忘记解锁键时，左键点击系统托盘图标即可解除穿透并返回选片。右键菜单可以打开设置或退出。
 
+**2.0.3 快捷键排查**　打开设置时全局快捷键会暂停。点击“试按”可检查当前键位对应的操作，试按不会控制视频。标有“已占用”的组合需要更换或清除。单独使用字母、主键盘数字或空格等常用键时，请确认不会影响游戏或打字，再勾选确认并保存。
+
 ## 开发
 
 主分支的 Windows 客户端位于 [desktop/](desktop/)。请参阅 [构建和测试说明](desktop/README.md) 及 [Windows 构建记录](https://github.com/r8c1/BiliGamePiP/actions/workflows/desktop-windows.yml)。1.4 的源码、安装脚本和构建流程保存在 [legacy/1.4 分支](https://github.com/r8c1/BiliGamePiP/tree/legacy/1.4)。

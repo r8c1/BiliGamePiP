@@ -107,10 +107,6 @@ pub async fn check_update(webview: Webview, app: AppHandle) -> Result<Option<Ava
     )
 }
 
-pub fn downloading() -> bool {
-    DOWNLOAD.lock().unwrap().is_some()
-}
-
 pub fn cancel_download() {
     if let Some(handle) = DOWNLOAD.lock().unwrap().as_ref() {
         handle.abort();

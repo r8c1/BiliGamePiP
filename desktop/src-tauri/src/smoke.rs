@@ -74,7 +74,7 @@ fn check(app: &AppHandle) -> Result<(), i32> {
     desktop::dispatch(app, "lock");
     if !rendered(
         &player,
-        "document.querySelector('#biligamepip-osd')?.textContent.includes('穿透已开启')",
+        "['穿透已开启','Num0','托盘'].every(s => document.querySelector('#biligamepip-osd')?.textContent.includes(s))",
     ) || !height(Mode::PassThrough)
     {
         return Err(8);
@@ -90,7 +90,7 @@ fn check(app: &AppHandle) -> Result<(), i32> {
     desktop::dispatch(app, "settings");
     if !rendered(
         &settings,
-        "document.querySelectorAll('.binding').length === 5",
+        "document.querySelectorAll('.binding').length === 5 && document.querySelector('.paused')?.textContent.includes('已暂停')",
     ) {
         return Err(10);
     }
